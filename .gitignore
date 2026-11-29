@@ -7,3 +7,4 @@ next-env.d.ts
 # Secrets et données des joueurs (codes d'accès !)
 .env*.local
 data/db.json
+data/db.json.bak
