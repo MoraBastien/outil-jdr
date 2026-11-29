@@ -159,6 +159,7 @@ export async function deleteGroup(formData: FormData): Promise<void> {
     db.proposals = (db.proposals ?? []).filter((p) => p.groupId !== id);
     db.concepts = (db.concepts ?? []).filter((c) => c.groupId !== id);
     db.chronicle = (db.chronicle ?? []).filter((s) => s.groupId !== id);
+    db.arcs = (db.arcs ?? []).filter((a) => a.groupId !== id);
     db.quests = (db.quests ?? []).filter((q) => q.groupId !== id);
   });
   back("/admin", { ok: name ? `Groupe « ${name} » supprimé.` : "Groupe introuvable." });

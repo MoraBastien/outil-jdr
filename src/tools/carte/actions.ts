@@ -175,6 +175,9 @@ export async function saveIslandAction(input: IslandInput): Promise<MapResult> {
     const group = (db.groups ?? []).find((g) => g.id === input.groupId);
     if (!group) return "Groupe introuvable.";
     if (regionId && !(db.regions ?? []).some((r) => r.id === regionId && r.groupId === input.groupId)) return "Région introuvable.";
+    // Les points se placent sur la carte d'une région, jamais sur la carte de l'archipel.
+    const current = input.id ? (db.islands ?? []).find((x) => x.id === input.id) : undefined;
+    if (!regionId && !(current && !current.regionId)) return "Place les lieux sur la carte d'une région : ouvre une région, puis ajoute le lieu.";
     const now = new Date().toISOString();
     const list = (db.islands ??= []);
     if (input.id) {
@@ -191,11 +194,12 @@ export async function saveIslandAction(input: IslandInput): Promise<MapResult> {
   });
 }
 
-/** Déplace une île (clic sur la carte). */
+/** Déplace un lieu (clic sur la carte de sa région). */
 export async function moveIslandAction(id: string, x: number, y: number): Promise<MapResult> {
   return adminChange((db) => {
     const i = (db.islands ?? []).find((x) => x.id === id);
     if (!i) return "Île introuvable.";
+    if (!i.regionId) return "Range d'abord ce lieu dans une région (Modifier), puis déplace-le sur la carte de la région.";
     Object.assign(i, { x: clamp(x), y: clamp(y), updatedAt: new Date().toISOString() });
     return null;
   });
@@ -259,6 +263,19 @@ export async function setStepTravelAction(groupId: string, index: number, travel
     const step = stepsOf(db, g)[index];
     if (!step) return "Étape introuvable.";
     step.travel = travel;
+    return null;
+  });
+}
+
+/** Échange une étape avec sa voisine (`-1` : la remonte, `1` : la descend). */
+export async function moveStepAction(groupId: string, index: number, dir: -1 | 1): Promise<MapResult> {
+  return adminChange((db) => {
+    const g = (db.groups ?? []).find((x) => x.id === groupId);
+    if (!g) return "Groupe introuvable.";
+    const steps = stepsOf(db, g);
+    const to = index + (dir === -1 ? -1 : 1);
+    if (!steps[index] || !steps[to]) return "Cette étape ne peut pas aller plus loin.";
+    [steps[index], steps[to]] = [steps[to], steps[index]];
     return null;
   });
 }

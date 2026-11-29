@@ -1,4 +1,4 @@
-// Tableau de bord d'un joueur (composant serveur) : « Saison en cours ».
+// Tableau de bord d'un joueur (composant serveur) : l'arc en cours, comme une saison de série.
 // La campagne se regarde comme une série : la prochaine séance est l'épisode suivant mis en avant (date, présence,
 // à faire), chaque séance vécue est un épisode illustré de son île ; à côté, mon personnage, les quêtes, le port.
 import Link from "next/link";
@@ -170,11 +170,18 @@ export default function PlayerDashboard({ data, greeting, name }: { data: Data; 
 
       <div className="sv-deck">
         <div className="sv-main">
-          {/* ---------- Les épisodes de la saison ---------- */}
+          {/* ---------- Les épisodes de l'arc en cours (sans arc : les dernières séances) ---------- */}
           <section className="sv-row" aria-labelledby="sv-season">
             <header className="sv-row-head">
               <h2 id="sv-season" className="sv-h">
-                Épisodes de la saison
+                {data.arc ? (
+                  <>
+                    <span className="sv-quiet">Arc {data.arc.number} · </span>
+                    {data.arc.title}
+                  </>
+                ) : (
+                  "Dernières séances"
+                )}
               </h2>
               {data.tools.chronicle && (
                 <Link href="/outils/chronique" className="sv-link">
@@ -182,8 +189,11 @@ export default function PlayerDashboard({ data, greeting, name }: { data: Data; 
                 </Link>
               )}
             </header>
+            {data.arc?.pitch && <p className="sv-sub">{clip(data.arc.pitch, 200)}</p>}
             {data.episodes.length === 0 && !next ? (
-              <p className="sv-quiet">La saison n&apos;a pas encore commencé : le premier épisode apparaîtra après la première séance.</p>
+              <p className="sv-quiet">
+                {data.arc ? "L'arc vient de commencer : son premier épisode apparaîtra après la prochaine séance." : "L'histoire n'a pas encore commencé : le premier épisode apparaîtra après la première séance."}
+              </p>
             ) : (
               <ol className="sv-rail" id="sv-rail">
                 {data.episodes.map((e) => (

@@ -2,7 +2,7 @@
 // Actions serveur de la chronique : une frise des séances par groupe. Le MJ écrit, les membres lisent.
 
 import { requireUser, canUseTool } from "@/lib/auth";
-import { getCharacters, getChronicle, getGraves, getGroups, getIslands, getPolls, getQuests, getUsers, randomUUID, updateDb, type ChronicleMoment, type User } from "@/lib/db";
+import { getArcs, getCharacters, getChronicle, getGraves, getGroups, getIslands, getPolls, getQuests, getUsers, randomUUID, updateDb, type ArcStatus, type ChronicleMoment, type User } from "@/lib/db";
 import { logActivity } from "@/lib/activity";
 import { visibleGroups } from "@/lib/groups";
 import { tableToday } from "@/tools/planning/summary";
@@ -21,15 +21,21 @@ export type SessionView = {
   draft: boolean;
   /** Île de l'escale (outil « Carte »). */
   island: { id: string; name: string; color: string } | null;
+  /** Arc narratif de la séance (null : hors arc). */
+  arcId: string | null;
   moments: MomentView[];
   /** Quêtes lancées ou terminées à cette séance (outil « Quêtes »). `hidden` : cachée des joueurs (MJ seulement). */
   quests: { id: string; title: string; event: "start" | "done" | "failed"; hidden: boolean }[];
 };
+/** Arc narratif. Les arcs préparés (« planned ») ne sont envoyés qu'au MJ. */
+export type ArcView = { id: string; number: number; title: string; pitch: string; summary: string; status: ArcStatus };
 export type ChronicleGroup = {
   id: string;
   name: string;
   /** Les plus récentes d'abord. */
   sessions: SessionView[];
+  /** Dans l'ordre de création. */
+  arcs: ArcView[];
   /** MJ : personnages du groupe (vivants et morts), pour les associer aux moments. */
   characters: { id: string; name: string; owner: string; dead: boolean }[];
   /** Résumés des quêtes présentes dans la frise (ouverts d'un clic). */
@@ -54,8 +60,13 @@ export type SessionInput = {
   summary: string;
   draft: boolean;
   islandId?: string | null;
+  /** Absent pour une nouvelle séance : l'arc en cours. */
+  arcId?: string | null;
   moments: { kind: string; text: string; characterIds: string[]; source?: string }[];
 };
+
+export type ArcInput = { id?: string | null; groupId: string; title: string; pitch: string; summary: string; status: ArcStatus };
+const ARC_STATUSES: readonly ArcStatus[] = ["planned", "open", "closed"];
 
 const DATE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 
@@ -66,7 +77,7 @@ async function requireToolUser(): Promise<User> {
 }
 
 async function view(user: User): Promise<ChronicleView> {
-  const [allGroups, sessions, chars, graves, users, polls, quests, islands] = await Promise.all([
+  const [allGroups, sessions, chars, graves, users, polls, quests, islands, allArcs] = await Promise.all([
     getGroups(),
     getChronicle(),
     getCharacters(),
@@ -75,6 +86,7 @@ async function view(user: User): Promise<ChronicleView> {
     getPolls(),
     getQuests(),
     getIslands(),
+    getArcs(),
   ]);
   const isAdmin = user.role === "admin";
   const today = tableToday();
@@ -83,6 +95,8 @@ async function view(user: User): Promise<ChronicleView> {
   return {
     isAdmin,
     groups: visibleGroups(user, allGroups).map((g) => {
+      const arcs = allArcs.filter((a) => a.groupId === g.id && (isAdmin || a.status !== "planned")).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+      const arcIds = new Set(arcs.map((a) => a.id));
       // Numérotation dans l'ordre chronologique (les brouillons comptent : le MJ les voit à leur place).
       const ordered = sessions
         .filter((s) => s.groupId === g.id && (isAdmin || !s.draft))
@@ -99,6 +113,7 @@ async function view(user: User): Promise<ChronicleView> {
             const i = islands.find((x) => x.id === s.islandId && (isAdmin || x.status !== "hidden"));
             return i ? { id: i.id, name: i.name, color: i.color } : null;
           })(),
+          arcId: s.arcId && arcIds.has(s.arcId) ? s.arcId : null,
           moments: s.moments.map((m) => ({ ...m, mine: m.characters.some((c) => mineIds.has(c.id)) })),
           quests: quests
             .filter((q) => q.groupId === g.id && (isAdmin || q.visible) && q.status !== "todo")
@@ -120,6 +135,7 @@ async function view(user: User): Promise<ChronicleView> {
         id: g.id,
         name: g.name,
         sessions: list,
+        arcs: arcs.map((a, i) => ({ id: a.id, number: i + 1, title: a.title, pitch: a.pitch, summary: a.summary, status: a.status })),
         questSummaries: quests
           .filter((q) => q.groupId === g.id && (isAdmin || q.visible) && q.status !== "todo")
           .map((q) => {
@@ -198,16 +214,22 @@ export async function saveSessionAction(input: SessionInput): Promise<ChronicleR
     const list = (db.chronicle ??= []);
     const islandId = input.islandId && (db.islands ?? []).some((i) => i.id === input.islandId && i.groupId === groupId) ? String(input.islandId) : null;
     const draft = Boolean(input.draft);
+    // Arc : celui demandé s'il est lancé (en cours ou terminé) ; pour une nouvelle séance sans choix, l'arc en cours.
+    const groupArcs = (db.arcs ?? []).filter((a) => a.groupId === groupId && a.status !== "planned");
+    const arcId =
+      input.arcId === undefined && !input.id
+        ? (groupArcs.find((a) => a.status === "open")?.id ?? null)
+        : (groupArcs.find((a) => a.id === input.arcId)?.id ?? null);
     let id = input.id ? String(input.id) : "";
     let published = !draft;
     if (input.id) {
       const s = list.find((x) => x.id === input.id);
       if (!s) return "Séance introuvable.";
       published = s.draft && !draft; // brouillon qu'on publie maintenant
-      Object.assign(s, { groupId, date, title, summary, moments, draft, islandId, updatedAt: now });
+      Object.assign(s, { groupId, date, title, summary, moments, draft, islandId, arcId, updatedAt: now });
     } else {
       id = randomUUID();
-      list.push({ id, groupId, date, title, summary, moments, draft, islandId, createdAt: now, updatedAt: now });
+      list.push({ id, groupId, date, title, summary, moments, draft, islandId, arcId, createdAt: now, updatedAt: now });
     }
     // Une escale racontée : l'île devient « visitée ».
     const island = islandId ? (db.islands ?? []).find((i) => i.id === islandId) : undefined;
@@ -229,3 +251,47 @@ export async function deleteSessionAction(id: string): Promise<ChronicleResult> 
   });
 }
 
+
+/** Crée (sans `id`) ou modifie un arc : titre, accroche, résumé et état. Un seul arc en cours par groupe. */
+export async function saveArcAction(input: ArcInput): Promise<ChronicleResult> {
+  const groupId = String(input?.groupId ?? "");
+  const title = String(input?.title ?? "").trim().slice(0, 120);
+  const pitch = String(input?.pitch ?? "").trim().slice(0, 600);
+  const summary = String(input?.summary ?? "").trim().slice(0, 8000);
+  const status = ARC_STATUSES.includes(input?.status) ? input.status : "planned";
+  if (!title) return { ok: false, error: "Donne un titre à l'arc." };
+
+  return adminChange((db) => {
+    if (!(db.groups ?? []).some((g) => g.id === groupId)) return "Groupe introuvable.";
+    const list = (db.arcs ??= []);
+    const arc = input.id ? list.find((a) => a.id === input.id && a.groupId === groupId) : undefined;
+    if (input.id && !arc) return "Arc introuvable.";
+    if (status === "open" && list.some((a) => a.groupId === groupId && a.status === "open" && a.id !== arc?.id))
+      return "Un arc est déjà en cours : clos-le avant d'en lancer un autre.";
+    if (arc && status === "planned" && (db.chronicle ?? []).some((s) => s.arcId === arc.id))
+      return "Cet arc a déjà des séances : il ne peut plus redevenir caché.";
+
+    const now = new Date().toISOString();
+    const before = arc?.status;
+    let id = arc?.id ?? "";
+    if (arc) Object.assign(arc, { title, pitch, summary, status, updatedAt: now });
+    else {
+      id = randomUUID();
+      list.push({ id, groupId, title, pitch, summary, status, createdAt: now, updatedAt: now });
+    }
+    if (status !== before && status === "open")
+      logActivity(db, { groupId, kind: "chronicle", text: `Un nouvel arc commence : « ${title} ».`, href: "/outils/chronique", key: `arc-open:${id}` });
+    if (status !== before && status === "closed")
+      logActivity(db, { groupId, kind: "chronicle", text: `L'arc « ${title} » s'achève.`, href: "/outils/chronique", key: `arc-close:${id}` });
+    return null;
+  });
+}
+
+/** Supprime un arc : ses séances restent dans la chronique, hors arc. */
+export async function deleteArcAction(id: string): Promise<ChronicleResult> {
+  return adminChange((db) => {
+    db.arcs = (db.arcs ?? []).filter((a) => a.id !== id);
+    for (const s of db.chronicle ?? []) if (s.arcId === id) s.arcId = null;
+    return null;
+  });
+}

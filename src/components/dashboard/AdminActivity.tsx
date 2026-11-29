@@ -4,8 +4,10 @@ import { getActivity, getGroups } from "@/lib/db";
 
 const when = (iso: string) => new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Paris" }).format(new Date(iso));
 
-export default async function AdminActivity() {
-  const groups = await getGroups();
+export default async function AdminActivity({ groupId }: { groupId?: string | null }) {
+  const all = await getGroups();
+  const focus = groupId ? all.find((g) => g.id === groupId) : undefined;
+  const groups = focus ? [focus] : all;
   const lines = (await Promise.all(groups.map(async (g) => (await getActivity(g.id, 10)).map((a) => ({ ...a, group: g.name })))))
     .flat()
     .sort((a, b) => b.at.localeCompare(a.at))

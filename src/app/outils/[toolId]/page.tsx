@@ -28,6 +28,7 @@ export default async function ToolPage({ params }: { params: Promise<{ toolId: s
   // Pas pour la fiche d'un joueur de l'Atelier : il voit la fiche de son entité, chargée à part.
   const skipPreload = Boolean(entity) && tool.id === "personnage";
   const initial = tool.preload && !skipPreload ? await tool.preload().catch(() => undefined) : undefined;
+  // key : changer de groupe dans le sélecteur du MJ remonte l'outil (son état suit le nouveau groupe).
   const crumbLabel = entity && tool.id === "personnage" ? ASTRAL_LABELS.personnage : tool.name;
   const crumbs = (
     <nav className="breadcrumbs" aria-label="Fil d'Ariane">
@@ -43,7 +44,7 @@ export default async function ToolPage({ params }: { params: Promise<{ toolId: s
         <Header user={user} />
         <PageMain className="page page-wide stack">
           {crumbs}
-          <Tool player={player} initial={initial} />
+          <Tool key={user.focusGroupId ?? "all"} player={player} initial={initial} />
         </PageMain>
       </>
     );
@@ -64,7 +65,7 @@ export default async function ToolPage({ params }: { params: Promise<{ toolId: s
           <p className="muted">{tool.description}</p>
         </div>
         <section className="card card-lg">
-          <Tool player={player} initial={initial} />
+          <Tool key={user.focusGroupId ?? "all"} player={player} initial={initial} />
         </section>
       </PageMain>
     </>

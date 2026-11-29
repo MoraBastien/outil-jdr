@@ -47,3 +47,18 @@ export async function getSessionUserId(): Promise<string | null> {
   if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
   return id;
 }
+
+// ---------------------------------------------------------------------------
+// Groupe suivi par le MJ (sélecteur en haut du site) : simple préférence d'affichage, pas un droit.
+// Les outils de groupe ne montrent que ce groupe ; absent : tous les groupes.
+const FOCUS_COOKIE = "jdr_focus_group";
+
+export async function getFocusGroupId(): Promise<string | null> {
+  return (await cookies()).get(FOCUS_COOKIE)?.value || null;
+}
+
+export async function setFocusGroupId(groupId: string | null): Promise<void> {
+  const jar = await cookies();
+  if (!groupId) jar.delete(FOCUS_COOKIE);
+  else jar.set(FOCUS_COOKIE, groupId, { httpOnly: true, sameSite: "lax", path: "/", maxAge: 60 * 60 * 24 * 365 });
+}

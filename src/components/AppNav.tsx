@@ -4,9 +4,9 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { Command } from "cmdk";
-import { logout } from "@/app/actions";
+import { logout, setFocusGroupAction } from "@/app/actions";
 
 export type NavItem = { href: string; label: string; short: string; icon: string; hint?: string; glyph?: string };
 
@@ -27,7 +27,44 @@ type Props = {
   user: { name: string; role: string };
   /** Icône au trait du bouton « Menu » (absente pour les Entités, qui gardent ☰). */
   menuGlyph?: string;
+  /** MJ : sélecteur du groupe affiché par tous les outils. */
+  groupPicker?: GroupPickerProps;
 };
+type GroupPickerProps = { groups: { id: string; name: string }[]; current: string | null };
+
+/** MJ : choisit le groupe suivi ; tous les outils de groupe n'affichent plus que lui. */
+function GroupPicker({ groups, current, compact }: GroupPickerProps & { compact?: boolean }) {
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  const [value, setValue] = useState(current ?? "");
+  useEffect(() => setValue(current ?? ""), [current]);
+  return (
+    <label className={`group-picker${compact ? " group-picker-compact" : ""}${value ? " is-set" : ""}`} aria-busy={pending}>
+      <span className="group-picker-label">Groupe</span>
+      <select
+        className="group-picker-select"
+        value={value}
+        disabled={pending}
+        aria-label="Groupe affiché dans les outils"
+        onChange={(e) => {
+          const next = e.target.value;
+          setValue(next);
+          startTransition(async () => {
+            await setFocusGroupAction(next || null);
+            router.refresh();
+          });
+        }}
+      >
+        <option value="">Tous les groupes</option>
+        {groups.map((g) => (
+          <option key={g.id} value={g.id}>
+            {g.name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
 
 const useActive = () => {
   const pathname = usePathname();
@@ -94,7 +131,7 @@ const Brand = () => (
   </Link>
 );
 
-export default function AppNav({ groups, primary, players, user, menuGlyph }: Props) {
+export default function AppNav({ groups, primary, players, user, menuGlyph, groupPicker }: Props) {
   const isActive = useActive();
   const pathname = usePathname();
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -128,6 +165,7 @@ export default function AppNav({ groups, primary, players, user, menuGlyph }: Pr
       {/* ---------- Ordinateur : barre latérale ---------- */}
       <aside className="sidebar" aria-label="Navigation principale">
         <Brand />
+        {groupPicker && <GroupPicker {...groupPicker} />}
         <button type="button" className="sb-search" onClick={() => setPaletteOpen(true)}>
           <SearchIcon />
           <span>Aller à…</span>
@@ -142,6 +180,7 @@ export default function AppNav({ groups, primary, players, user, menuGlyph }: Pr
       {/* ---------- Téléphone / tablette ---------- */}
       <header className="topbar">
         <Brand />
+        {groupPicker && <GroupPicker {...groupPicker} compact />}
         <button type="button" className="icon-btn topbar-search" onClick={() => setPaletteOpen(true)} aria-label="Rechercher une page">
           <SearchIcon />
         </button>

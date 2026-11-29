@@ -1,12 +1,17 @@
 "use client";
 // Chronique : la frise des séances de chaque groupe, avec résumé et moments marquants.
 
-import { useEffect, useState, useTransition } from "react";
+import Link from "next/link";
+import { useEffect, useState, useTransition, type ReactNode } from "react";
 import type { ToolPlayer } from "../registry";
 import {
+  deleteArcAction,
   deleteSessionAction,
   getChronicleAction,
+  saveArcAction,
   saveSessionAction,
+  type ArcInput,
+  type ArcView,
   type ChronicleGroup,
   type ChronicleResult,
   type ChronicleView,
@@ -22,6 +27,9 @@ const fmtDate = (d: string) => {
   const s = dateFmt.format(new Date(`${d}T00:00:00Z`));
   return s.charAt(0).toUpperCase() + s.slice(1);
 };
+const shortFmt = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short", timeZone: "UTC" });
+const fmtShort = (d: string) => shortFmt.format(new Date(`${d}T00:00:00Z`));
+const plural = (n: number, word: string) => `${n} ${word}${n > 1 ? "s" : ""}`;
 
 type Run = (p: Promise<ChronicleResult>) => Promise<boolean>;
 
@@ -105,6 +113,32 @@ function GroupChronicle({ group, isAdmin, busy, run }: { group: ChronicleGroup; 
   const editedSession = group.sessions.find((s) => s.id === editing);
   const [questId, setQuestId] = useState<string | null>(null);
   const openQuest = group.questSummaries.find((q) => q.id === questId);
+  // Arc : null : rien ; "new" : nouvel arc ; sinon { id, close } : modification ou clôture.
+  const [arcEdit, setArcEdit] = useState<null | "new" | { id: string; close: boolean }>(null);
+  const editedArc = arcEdit && arcEdit !== "new" ? group.arcs.find((a) => a.id === arcEdit.id) : undefined;
+  const latestId = group.sessions[0]?.id;
+
+  const timeline = (sessions: SessionView[]) => (
+    <ol className="chr-timeline">
+      {sessions.map((s, i) =>
+        s.id === editing ? null : (
+          <SessionCard
+            key={s.id}
+            session={s}
+            latest={s.id === latestId}
+            delay={i}
+            isAdmin={isAdmin}
+            busy={busy}
+            onEdit={() => setEditing(s.id)}
+            onQuest={setQuestId}
+            onDelete={() => {
+              if (confirm(`Supprimer la séance « ${s.title} » de la chronique ?`)) void run(deleteSessionAction(s.id));
+            }}
+          />
+        ),
+      )}
+    </ol>
+  );
 
   return (
     <div className="stack-lg">
@@ -113,6 +147,11 @@ function GroupChronicle({ group, isAdmin, busy, run }: { group: ChronicleGroup; 
           <button type="button" className="btn" onClick={() => setEditing("new")}>
             ＋ Raconter une séance
           </button>
+          {arcEdit === null && (
+            <button type="button" className="btn btn-ghost" onClick={() => setArcEdit("new")}>
+              ＋ Nouvel arc
+            </button>
+          )}
           {group.pending.length > 0 && (
             <span className="chip chip-accent">
               {group.pending.length} événement{group.pending.length > 1 ? "s" : ""} à raconter
@@ -133,32 +172,42 @@ function GroupChronicle({ group, isAdmin, busy, run }: { group: ChronicleGroup; 
         />
       )}
 
+      {isAdmin && arcEdit !== null && (arcEdit === "new" || editedArc) && (
+        <ArcEditor
+          key={arcEdit === "new" ? "new" : `${arcEdit.id}-${arcEdit.close}`}
+          group={group}
+          arc={editedArc}
+          close={arcEdit !== "new" && arcEdit.close}
+          busy={busy}
+          onCancel={() => setArcEdit(null)}
+          onSave={async (input) => {
+            if (await run(saveArcAction(input))) setArcEdit(null);
+          }}
+        />
+      )}
+
       {openQuest && <QuestSummary key={openQuest.id} quest={openQuest} onClose={() => setQuestId(null)} showLink />}
 
-      {group.sessions.length === 0 ? (
+      {group.sessions.length === 0 && group.arcs.length === 0 ? (
         <div className="cem-empty">
           <span aria-hidden="true">📖</span>
           <p className="muted">{isAdmin ? "Aucune séance racontée pour l'instant." : "La première page reste à écrire. Ton MJ la remplira après la séance."}</p>
         </div>
+      ) : group.arcs.length === 0 ? (
+        timeline(group.sessions)
       ) : (
-        <ol className="chr-timeline">
-          {group.sessions.map((s, i) =>
-            s.id === editing ? null : (
-              <SessionCard
-                key={s.id}
-                session={s}
-                index={i}
-                isAdmin={isAdmin}
-                busy={busy}
-                onEdit={() => setEditing(s.id)}
-                onQuest={setQuestId}
-                onDelete={() => {
-                  if (confirm(`Supprimer la séance « ${s.title} » de la chronique ?`)) void run(deleteSessionAction(s.id));
-                }}
-              />
-            ),
-          )}
-        </ol>
+        <ArcList
+          group={group}
+          isAdmin={isAdmin}
+          busy={busy}
+          latestId={latestId}
+          timeline={timeline}
+          onEdit={(id, close) => setArcEdit({ id, close })}
+          onLaunch={(a) => void run(saveArcAction({ id: a.id, groupId: group.id, title: a.title, pitch: a.pitch, summary: a.summary, status: "open" }))}
+          onDelete={(a) => {
+            if (confirm(`Supprimer l'arc « ${a.title} » ? Ses séances restent dans la chronique, hors arc.`)) void run(deleteArcAction(a.id));
+          }}
+        />
       )}
     </div>
   );
@@ -166,7 +215,8 @@ function GroupChronicle({ group, isAdmin, busy, run }: { group: ChronicleGroup; 
 
 function SessionCard({
   session: s,
-  index,
+  latest,
+  delay,
   isAdmin,
   busy,
   onEdit,
@@ -174,7 +224,8 @@ function SessionCard({
   onQuest,
 }: {
   session: SessionView;
-  index: number;
+  latest: boolean;
+  delay: number;
   isAdmin: boolean;
   busy: boolean;
   onEdit: () => void;
@@ -182,7 +233,7 @@ function SessionCard({
   onQuest: (id: string) => void;
 }) {
   return (
-    <li className={`chr-item${index === 0 ? " latest" : ""}${s.draft ? " draft" : ""}`} style={{ animationDelay: `${Math.min(index, 6) * 70}ms` }}>
+    <li className={`chr-item${latest ? " latest" : ""}${s.draft ? " draft" : ""}`} style={{ animationDelay: `${Math.min(delay, 6) * 70}ms` }}>
       <span className="chr-node" aria-hidden="true">
         {s.number}
       </span>
@@ -203,7 +254,7 @@ function SessionCard({
             <h3 className="chr-title">{s.title}</h3>
           </div>
           <span className="chips">
-            {index === 0 && !s.draft && <span className="chip chip-accent">Dernière séance</span>}
+            {latest && !s.draft && <span className="chip chip-accent">Dernière séance</span>}
             {s.draft && <span className="chip chip-warn">Brouillon · invisible des joueurs</span>}
           </span>
         </header>
@@ -250,6 +301,9 @@ function SessionCard({
             <button type="button" className="btn btn-ghost btn-small" onClick={onEdit} disabled={busy}>
               Modifier
             </button>
+            <Link href={`/outils/codex?seance=${s.id}`} className="btn btn-ghost btn-small">
+              📚 Dévoiler dans le Codex
+            </Link>
             <button type="button" className="btn btn-ghost btn-small pl-delete" onClick={onDelete} disabled={busy}>
               Supprimer
             </button>
@@ -257,6 +311,229 @@ function SessionCard({
         )}
       </article>
     </li>
+  );
+}
+
+/* ---------- Arcs narratifs ---------- */
+
+function ArcList({
+  group,
+  isAdmin,
+  busy,
+  latestId,
+  timeline,
+  onEdit,
+  onLaunch,
+  onDelete,
+}: {
+  group: ChronicleGroup;
+  isAdmin: boolean;
+  busy: boolean;
+  latestId: string | undefined;
+  timeline: (sessions: SessionView[]) => ReactNode;
+  onEdit: (id: string, close: boolean) => void;
+  onLaunch: (arc: ArcView) => void;
+  onDelete: (arc: ArcView) => void;
+}) {
+  // Préparés (MJ) en haut, puis l'arc en cours, puis les arcs terminés du plus récent au plus ancien.
+  const rank = { planned: 0, open: 1, closed: 2 } as const;
+  const arcs = [...group.arcs].sort((a, b) => rank[a.status] - rank[b.status] || b.number - a.number);
+  const sessionsOf = (id: string | null) => group.sessions.filter((s) => s.arcId === id);
+  // Quêtes terminées n'importe où dans la frise : les autres, lancées dans un arc, sont « en cours ».
+  const ended = new Set(group.sessions.flatMap((s) => s.quests.filter((q) => q.event !== "start").map((q) => q.id)));
+  const loose = sessionsOf(null);
+
+  return (
+    <div className="chr-arcs">
+      {arcs.map((a) => {
+        const sessions = sessionsOf(a.id);
+        const started = new Set(sessions.flatMap((s) => s.quests.filter((q) => q.event === "start").map((q) => q.id)));
+        const openQuests = [...started].filter((id) => !ended.has(id)).length;
+        const doneQuests = sessions.flatMap((s) => s.quests).filter((q) => q.event === "done").length;
+        const island = sessions.find((s) => s.island)?.island;
+        const admin = isAdmin && (
+          <div className="chr-arc-admin">
+            {a.status === "open" && (
+              <button type="button" className="btn btn-ghost btn-small" onClick={() => onEdit(a.id, true)} disabled={busy}>
+                ✓ Clore l&apos;arc
+              </button>
+            )}
+            {a.status === "planned" && (
+              <button type="button" className="btn btn-small" onClick={() => onLaunch(a)} disabled={busy}>
+                Lancer l&apos;arc
+              </button>
+            )}
+            <button type="button" className="btn btn-ghost btn-small" onClick={() => onEdit(a.id, false)} disabled={busy}>
+              Modifier
+            </button>
+            <button type="button" className="btn btn-ghost btn-small pl-delete" onClick={() => onDelete(a)} disabled={busy}>
+              Supprimer
+            </button>
+          </div>
+        );
+
+        if (a.status === "closed") {
+          const dates = sessions.map((s) => s.date).sort();
+          return (
+            <details key={a.id} className="chr-arc closed">
+              <summary className="chr-arc-head">
+                <span className="chr-arc-num">{a.number}</span>
+                <div className="chr-arc-heading">
+                  <span className="chr-arc-kicker">Arc {a.number} · Terminé</span>
+                  <h2 className="chr-arc-title">{a.title}</h2>
+                  {(a.pitch || a.summary) && <p className="chr-arc-teaser">{a.pitch || a.summary}</p>}
+                  <span className="chips">
+                    <span className="chip">{plural(sessions.length, "séance")}</span>
+                    {dates.length > 0 && <span className="chip">{dates.length > 1 ? `${fmtShort(dates[0])} → ${fmtShort(dates.at(-1)!)}` : fmtShort(dates[0])}</span>}
+                    {doneQuests > 0 && <span className="chip chip-ok">{doneQuests > 1 ? `${doneQuests} quêtes accomplies` : "1 quête accomplie"}</span>}
+                  </span>
+                </div>
+                <span className="chr-arc-chev" aria-hidden="true">
+                  ⌄
+                </span>
+              </summary>
+              <div className="chr-arc-body">
+                {a.summary && (
+                  <p className="chr-arc-recap">
+                    <span className="label">En résumé</span>
+                    {a.summary}
+                  </p>
+                )}
+                {admin}
+                {sessions.length > 0 ? timeline(sessions) : <p className="muted small">Aucune séance dans cet arc.</p>}
+              </div>
+            </details>
+          );
+        }
+
+        return (
+          <article key={a.id} className={`chr-arc ${a.status === "open" ? "current" : "planned"}`}>
+            <header className="chr-arc-head">
+              <span className="chr-arc-num">{a.number}</span>
+              <div className="chr-arc-heading">
+                <span className="chr-arc-kicker">
+                  Arc {a.number} · {a.status === "open" ? "En cours" : "Préparé"}
+                </span>
+                <h2 className="chr-arc-title">{a.title}</h2>
+                <span className="chips">
+                  {a.status === "planned" && <span className="chip chip-warn">🙈 Caché · invisible des joueurs</span>}
+                  {a.status === "open" && <span className="chip chip-accent">{sessions.length === 0 ? "Première séance à venir" : `Séance ${sessions.length} de l'arc`}</span>}
+                  {island && (
+                    <span className="chip">
+                      🏝️{" "}
+                      <span className="chr-isle" style={{ ["--isle-c" as string]: island.color }}>
+                        {island.name}
+                      </span>
+                    </span>
+                  )}
+                  {openQuests > 0 && <span className="chip">{plural(openQuests, "quête")} en cours</span>}
+                </span>
+              </div>
+            </header>
+            <div className="chr-arc-body">
+              {a.pitch && <p className="chr-arc-pitch">{a.pitch}</p>}
+              {admin}
+              {a.status === "open" && sessions.length > 0 && timeline(sessions)}
+            </div>
+          </article>
+        );
+      })}
+
+      {loose.length > 0 && (
+        <details className="chr-arc closed loose" open={loose.some((s) => s.id === latestId)}>
+          <summary className="chr-arc-head">
+            <span className="chr-arc-num">·</span>
+            <div className="chr-arc-heading">
+              <span className="chr-arc-kicker">Hors arc</span>
+              <h2 className="chr-arc-title">Séances hors arc</h2>
+              <span className="chips">
+                <span className="chip">{plural(loose.length, "séance")}</span>
+              </span>
+            </div>
+            <span className="chr-arc-chev" aria-hidden="true">
+              ⌄
+            </span>
+          </summary>
+          <div className="chr-arc-body">{timeline(loose)}</div>
+        </details>
+      )}
+    </div>
+  );
+}
+
+function ArcEditor({
+  group,
+  arc,
+  close,
+  busy,
+  onCancel,
+  onSave,
+}: {
+  group: ChronicleGroup;
+  arc?: ArcView;
+  /** Clôture : le résumé de l'arc est demandé. */
+  close: boolean;
+  busy: boolean;
+  onCancel: () => void;
+  onSave: (input: ArcInput) => void;
+}) {
+  const [title, setTitle] = useState(arc?.title ?? "");
+  const [pitch, setPitch] = useState(arc?.pitch ?? "");
+  const [summary, setSummary] = useState(arc?.summary ?? "");
+  const hasOpen = group.arcs.some((a) => a.status === "open");
+  const [launch, setLaunch] = useState(!hasOpen);
+  const status = close ? "closed" : arc ? arc.status : launch ? "open" : "planned";
+
+  return (
+    <form
+      className="chr-editor"
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSave({ id: arc?.id ?? null, groupId: group.id, title, pitch, summary, status });
+      }}
+    >
+      <h2 className="subtitle">{close ? `Clore l'arc « ${arc?.title} »` : arc ? `Modifier l'arc ${arc.number}` : `Nouvel arc · ${group.name}`}</h2>
+      {!close && (
+        <>
+          <label className="field">
+            <span className="label">Titre</span>
+            <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} required placeholder="Ex. Ce qui dort sous la falaise" autoFocus />
+          </label>
+          <label className="field">
+            <span className="label">Accroche</span>
+            <textarea className="input textarea" rows={2} value={pitch} onChange={(e) => setPitch(e.target.value)} maxLength={600} placeholder="Une ou deux phrases pour donner envie, sans rien dévoiler." />
+          </label>
+        </>
+      )}
+      {(close || arc?.status === "closed") && (
+        <label className="field">
+          <span className="label">Résumé de l&apos;arc</span>
+          <textarea
+            className="input textarea"
+            rows={5}
+            value={summary}
+            onChange={(e) => setSummary(e.target.value)}
+            maxLength={8000}
+            placeholder="Ce que le groupe a vécu dans cet arc, en quelques lignes…"
+            autoFocus={close}
+          />
+        </label>
+      )}
+      {!arc && (
+        <label className="check">
+          <input type="checkbox" checked={launch} onChange={(e) => setLaunch(e.target.checked)} disabled={hasOpen} />
+          <span>{hasOpen ? "Un arc est déjà en cours : celui-ci sera préparé, caché des joueurs, jusqu'à ce que tu le lances." : "Lancer l'arc maintenant (sinon il reste préparé, caché des joueurs)"}</span>
+        </label>
+      )}
+      <div className="pl-actions">
+        <button className="btn" disabled={busy}>
+          {close ? "Clore l'arc" : arc ? "Enregistrer" : launch && !hasOpen ? "Lancer l'arc" : "Préparer l'arc"}
+        </button>
+        <button type="button" className="btn btn-ghost" onClick={onCancel}>
+          Annuler
+        </button>
+      </div>
+    </form>
   );
 }
 
@@ -282,6 +559,8 @@ function SessionEditor({
   const [summary, setSummary] = useState(session?.summary ?? "");
   const [draft, setDraft] = useState(session?.draft ?? false);
   const [islandId, setIslandId] = useState<string>(session ? (session.island?.id ?? "") : (group.harborId ?? ""));
+  const launchedArcs = group.arcs.filter((a) => a.status !== "planned");
+  const [arcId, setArcId] = useState<string>(session ? (session.arcId ?? "") : (launchedArcs.find((a) => a.status === "open")?.id ?? ""));
   const [rows, setRows] = useState<Row[]>(
     () => session?.moments.map((m, i) => ({ key: i, kind: m.kind, text: m.text, characterIds: m.characters.map((c) => c.id), source: m.source })) ?? [],
   );
@@ -301,7 +580,7 @@ function SessionEditor({
       className="chr-editor"
       onSubmit={(e) => {
         e.preventDefault();
-        onSave({ id: session?.id ?? null, groupId: group.id, date, title, summary, draft, islandId: islandId || null, moments: rows.map(({ kind, text, characterIds, source }) => ({ kind, text, characterIds, source })) });
+        onSave({ id: session?.id ?? null, groupId: group.id, date, title, summary, draft, islandId: islandId || null, arcId: arcId || null, moments: rows.map(({ kind, text, characterIds, source }) => ({ kind, text, characterIds, source })) });
       }}
     >
       <h2 className="subtitle">{session ? `Modifier la séance ${session.number}` : `Nouvelle séance · ${group.name}`}</h2>
@@ -328,6 +607,20 @@ function SessionEditor({
           </label>
         )}
       </div>
+      {launchedArcs.length > 0 && (
+        <label className="field">
+          <span className="label">Arc</span>
+          <select className="input" value={arcId} onChange={(e) => setArcId(e.target.value)}>
+            <option value="">Hors arc</option>
+            {launchedArcs.map((a) => (
+              <option key={a.id} value={a.id}>
+                Arc {a.number} · {a.title}
+                {a.status === "open" ? " (en cours)" : ""}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <label className="field">
         <span className="label">Résumé</span>
         <textarea className="input textarea" rows={5} value={summary} onChange={(e) => setSummary(e.target.value)} maxLength={8000} placeholder="Ce qui s'est passé, en quelques lignes…" />

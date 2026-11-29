@@ -69,8 +69,9 @@ const asSeance = (title: string) => title.replace(/^\s*sessions?\b/i, "Séance")
 const isle = (i: { id: string; name: string; color: string }): Isle => ({ id: i.id, name: i.name, color: i.color });
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n > 1 ? many : one}`;
 
-export async function getAdminDashboard(wantedGroupId?: string): Promise<AdminDashboard> {
-  const [groups, islands, sessions, quests, polls, chars, users, shops, purchases, proposals, concepts, graves] = await Promise.all([
+/** `onlyGroupId` : groupe choisi dans le sélecteur du haut (les autres groupes disparaissent du tableau de bord). */
+export async function getAdminDashboard(wantedGroupId?: string, onlyGroupId?: string | null): Promise<AdminDashboard> {
+  const [allGroups, islands, sessions, quests, polls, chars, users, shops, purchases, proposals, concepts, graves] = await Promise.all([
     getGroups(),
     getIslands(),
     getChronicle(),
@@ -84,6 +85,8 @@ export async function getAdminDashboard(wantedGroupId?: string): Promise<AdminDa
     getConcepts(),
     getGraves(),
   ]);
+  const focus = onlyGroupId ? allGroups.find((x) => x.id === onlyGroupId) : undefined;
+  const groups = focus ? [focus] : allGroups;
   const day = tableToday();
 
   const build = async (gid: string) => {

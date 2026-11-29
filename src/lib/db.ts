@@ -32,6 +32,8 @@ export type User = {
   entitySheet?: { name: string; updatedAt: string };
   /** Groupes de jeu du joueur (voir `groups`). Donnent accès au planning et aux fiches de personnage. */
   groupIds?: string[];
+  /** MJ seulement, jamais enregistré : groupe choisi dans le sélecteur du haut (cookie, posé par getCurrentUser). */
+  focusGroupId?: string | null;
   /**
    * Disponibilités habituelles, par jour de la semaine (index 0 = dimanche, comme Date.getDay()).
    * Servent à pré-remplir les réponses aux sondages du planning. `null` = pas d'habitude.
@@ -175,6 +177,26 @@ export type ChronicleSession = {
   draft: boolean;
   /** Île de l'escale (outil « Carte ») : la suite des séances trace la route du Navire. */
   islandId?: string | null;
+  /** Arc narratif de la séance. Absent ou null : séance hors arc. */
+  arcId?: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+/**
+ * Arc narratif d'un groupe (chronique) : une histoire de plusieurs séances.
+ * planned : préparé par le MJ, invisible des joueurs ; open : en cours (un seul par groupe) ; closed : terminé, avec son résumé.
+ */
+export type ArcStatus = "planned" | "open" | "closed";
+export type Arc = {
+  id: string;
+  groupId: string;
+  title: string;
+  /** Accroche, affichée sous le titre. */
+  pitch: string;
+  /** Résumé écrit en clôturant l'arc. */
+  summary: string;
+  status: ArcStatus;
   createdAt: string;
   updatedAt: string;
 };
@@ -201,6 +223,38 @@ export type Quest = {
   createdAt: string;
   updatedAt: string;
 };
+
+/**
+ * Entrée du Codex d'un groupe : ce que les joueurs savent du monde (peuple, personnage, faction, lieu, mystère).
+ * `state` : hidden (préparée, MJ seul), heard (le nom et la rumeur), known (le texte et ce qui a été appris).
+ * `sessionId` : séance où l'entrée a été dévoilée pour la dernière fois (pastille « Nouveau »).
+ * `secret` : notes du MJ, jamais envoyées aux joueurs.
+ */
+export type CodexState = "hidden" | "heard" | "known";
+export type CodexFamily = "peuples" | "personnages" | "factions" | "lieux";
+export type CodexEntry = {
+  id: string;
+  groupId: string;
+  family: CodexFamily;
+  /** Précision libre : « Peuple », « Personnage », « Mystère »… */
+  kind: string;
+  name: string;
+  rumor: string;
+  body: string;
+  secret: string;
+  state: CodexState;
+  sessionId: string | null;
+  /** « Ce que le groupe a appris », séance par séance. */
+  learned: { id: string; sessionId: string | null; text: string }[];
+  /** Lieu sur la carte (outil « Carte »). */
+  islandId: string | null;
+  related: string[];
+  questIds: string[];
+  createdAt: string;
+  updatedAt: string;
+};
+/** Note d'un joueur sur une entrée du Codex, signée par son personnage (nom figé). */
+export type CodexNote = { id: string; entryId: string; groupId: string; userId: string; author: string; text: string; createdAt: string };
 
 /**
  * Groupe de jeu (une table, une campagne). Les membres sont les joueurs dont `groupIds` contient son id.
@@ -323,7 +377,7 @@ export type Activity = {
   groupId: string;
   /** Auteur (joueur), absent pour le MJ ou le Navire. */
   actorId?: string;
-  kind: "purchase" | "presence" | "chronicle" | "quest" | "levelup" | "character" | "death" | "harbor" | "shop";
+  kind: "purchase" | "presence" | "chronicle" | "quest" | "codex" | "levelup" | "character" | "death" | "harbor" | "shop";
   text: string;
   href?: string;
   key?: string;
@@ -343,7 +397,10 @@ export type Db = {
   proposals?: Proposal[];
   concepts?: CharacterConcept[];
   chronicle?: ChronicleSession[];
+  arcs?: Arc[];
   quests?: Quest[];
+  codex?: CodexEntry[];
+  codexNotes?: CodexNote[];
   islands?: Island[];
   regions?: Region[];
   shops?: Shop[];
@@ -514,8 +571,20 @@ export async function getChronicle(): Promise<ChronicleSession[]> {
   return (await load()).chronicle ?? [];
 }
 
+export async function getArcs(): Promise<Arc[]> {
+  return (await load()).arcs ?? [];
+}
+
 export async function getQuests(): Promise<Quest[]> {
   return (await load()).quests ?? [];
+}
+
+export async function getCodex(): Promise<CodexEntry[]> {
+  return (await load()).codex ?? [];
+}
+
+export async function getCodexNotes(): Promise<CodexNote[]> {
+  return (await load()).codexNotes ?? [];
 }
 
 export async function getIslands(): Promise<Island[]> {

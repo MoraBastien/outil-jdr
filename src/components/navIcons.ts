@@ -9,6 +9,7 @@ export const NAV_ICONS: Record<string, string> = {
   marche: "M3 10l2-6h14l2 6M4 10v10h16V10M3 10h18M9 20v-5h6v5",
   planning: "M4 6h16v14H4zM4 10h16M8 3v5M16 3v5",
   quetes: "M9 3h6l-1 5 3 3H7l3-3zM12 11v10",
+  codex: "M12 6c-2-1.5-5-2-8-1.5V19c3-.5 6 0 8 1.5 2-1.5 5-2 8-1.5V4.5c-3-.5-6 0-8 1.5zM12 6v14.5",
   grimoire: "M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z",
   "aide-memoire": "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM15.5 8.5l-2 5-5 2 2-5z",
   cimetiere: "M7 21V10a5 5 0 0 1 10 0v11M5 21h14M12 10v5M10 12h4",

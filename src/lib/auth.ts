@@ -1,13 +1,17 @@
 import { redirect } from "next/navigation";
 import { getUserById, type User } from "./db";
-import { getSessionUserId } from "./session";
+import { getFocusGroupId, getSessionUserId } from "./session";
 import { isAlwaysTool, isGroupTool, userGroupIds } from "./groups";
 import { ATELIER_TOOL_ID, isEntityPlayer } from "@/tools/homunculus/entity";
 
 export async function getCurrentUser(): Promise<User | null> {
   const id = await getSessionUserId();
   if (!id) return null;
-  return (await getUserById(id)) ?? null;
+  const user = await getUserById(id);
+  if (!user) return null;
+  // MJ : groupe choisi dans le sélecteur du haut (copie : ne jamais l'écrire dans la base).
+  if (user.role === "admin") return { ...user, focusGroupId: await getFocusGroupId() };
+  return user;
 }
 
 /** Redirige vers la page de connexion si personne n'est connecté. */

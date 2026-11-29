@@ -3,7 +3,7 @@
 // à tout joueur membre d'au moins un groupe (et au MJ), sans case à cocher.
 import type { Db, Group, User } from "./db";
 
-export const GROUP_TOOL_IDS = ["planning", "personnage", "chronique", "quetes", "cimetiere", "carte", "marche", "equipage"];
+export const GROUP_TOOL_IDS = ["planning", "personnage", "chronique", "quetes", "codex", "cimetiere", "carte", "marche", "equipage"];
 export const isGroupTool = (toolId: string) => GROUP_TOOL_IDS.includes(toolId);
 
 /** Outils ouverts à tous les joueurs, sans case à cocher (le coffre, le grimoire, l'aide-mémoire). */
@@ -21,9 +21,16 @@ export const userGroupIds = (user: Pick<User, "groupIds">) => user.groupIds ?? [
 export const membersOf = (users: User[], groupId: string) =>
   users.filter((u) => u.role === "player" && userGroupIds(u).includes(groupId)).sort((a, b) => a.name.localeCompare(b.name, "fr"));
 
-/** Groupes visibles : tous pour le MJ, les siens pour un joueur. */
-export const visibleGroups = (user: User, groups: Group[]) =>
-  user.role === "admin" ? groups : groups.filter((g) => userGroupIds(user).includes(g.id));
+/** Groupe suivi par le MJ, s'il existe encore (sinon null : tous les groupes). */
+export const focusGroupOf = (user: User, groups: Group[]) =>
+  user.role === "admin" && user.focusGroupId ? (groups.find((g) => g.id === user.focusGroupId) ?? null) : null;
+
+/** Groupes visibles : pour le MJ, le groupe choisi en haut du site (ou tous) ; les siens pour un joueur. */
+export const visibleGroups = (user: User, groups: Group[]) => {
+  if (user.role !== "admin") return groups.filter((g) => userGroupIds(user).includes(g.id));
+  const focus = focusGroupOf(user, groups);
+  return focus ? [focus] : groups;
+};
 
 /**
  * Ajoute un joueur à un groupe (dans une transaction updateDb).

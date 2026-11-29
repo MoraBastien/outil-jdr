@@ -3,6 +3,7 @@
 // Rester neutre sur l'Atelier de Rigel : une fiche d'homunculus est un personnage ordinaire, rien de plus.
 import {
   getActivity,
+  getArcs,
   getCharacters,
   getChronicle,
   getGroups,
@@ -64,7 +65,9 @@ export type PlayerDashboard = {
   nextIsland: Isle | null;
   route: (Isle & { here: boolean })[];
   story: { number: number; title: string; date: string; summary: string; island: Isle | null } | null;
-  /** Les séances publiées, de la plus ancienne à la plus récente (les 8 dernières) : les épisodes de la saison. */
+  /** Arc narratif en cours (chronique) : numéro parmi les arcs lancés, titre, accroche. */
+  arc: { number: number; title: string; pitch: string } | null;
+  /** Les séances publiées, de la plus ancienne à la plus récente (les 8 dernières) : celles de l'arc en cours s'il y en a un. */
   episodes: { number: number; title: string; date: string; summary: string; island: Isle | null }[];
   quests: { id: string; title: string; giver: string }[];
   sessions: DashSession[];
@@ -139,7 +142,7 @@ function bagOf(equipment: string): { bag: string[]; bagMore: number } {
 }
 
 export async function getPlayerDashboard(user: User, wantedGroupId?: string): Promise<PlayerDashboard> {
-  const [allGroups, islands, sessions, quests, polls, chars, users, shops, purchases] = await Promise.all([
+  const [allGroups, islands, sessions, quests, polls, chars, users, shops, purchases, arcs] = await Promise.all([
     getGroups(),
     getIslands(),
     getChronicle(),
@@ -149,6 +152,7 @@ export async function getPlayerDashboard(user: User, wantedGroupId?: string): Pr
     getUsers(),
     getShops(),
     getPurchases(),
+    getArcs(),
   ]);
   const groups = visibleGroups(user, allGroups);
   const g = groups.find((x) => x.id === wantedGroupId) ?? groups[0];
@@ -159,7 +163,7 @@ export async function getPlayerDashboard(user: User, wantedGroupId?: string): Pr
     quests: canUseTool(user, "quetes"),
     planning: canUseTool(user, "planning"),
   };
-  const empty: PlayerDashboard = { portCloses: null, missing: [], groups: [], group: null, harbor: null, nextIsland: null, route: [], story: null, episodes: [], quests: [], sessions: [], character: null, shops: [], crew: [], activity: [], checklist: [], tools };
+  const empty: PlayerDashboard = { portCloses: null, missing: [], groups: [], group: null, harbor: null, nextIsland: null, route: [], story: null, arc: null, episodes: [], quests: [], sessions: [], character: null, shops: [], crew: [], activity: [], checklist: [], tools };
   if (!g) return empty;
 
   // --- L'archipel
@@ -178,7 +182,11 @@ export async function getPlayerDashboard(user: User, wantedGroupId?: string): Pr
   const last = published.at(-1);
   const lastIsland = last?.islandId ? byId.get(last.islandId) : undefined;
   const story = last ? { number: published.length, title: sameAsNumber(last.title, published.length) ? "" : last.title, date: last.date, summary: last.summary, island: lastIsland ? isle(lastIsland) : null } : null;
-  const episodes = published.slice(-8).map((s) => {
+  // Arc en cours : la rangée d'épisodes ne montre que ses séances. Sans arc en cours, les dernières séances.
+  const launched = arcs.filter((a) => a.groupId === g.id && a.status !== "planned").sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const openArc = launched.find((a) => a.status === "open");
+  const arc = openArc ? { number: launched.indexOf(openArc) + 1, title: openArc.title, pitch: openArc.pitch } : null;
+  const episodes = (openArc ? published.filter((s) => s.arcId === openArc.id) : published).slice(-8).map((s) => {
     const n = published.indexOf(s) + 1;
     const isl = s.islandId ? byId.get(s.islandId) : undefined;
     return { number: n, title: sameAsNumber(s.title, n) ? "" : s.title, date: s.date, summary: s.summary, island: isl ? isle(isl) : null };
@@ -353,6 +361,7 @@ export async function getPlayerDashboard(user: User, wantedGroupId?: string): Pr
     nextIsland: nextIsl ? isle(nextIsl) : null,
     route,
     story,
+    arc,
     episodes,
     quests: openQuests,
     sessions: sessionsList,

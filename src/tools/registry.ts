@@ -27,6 +27,9 @@ import { getCharacterViewAction } from "./character/actions";
 import { getCrewAction } from "./equipage/actions";
 import { getMapAction } from "./carte/actions";
 import { getQuestsAction } from "./quests/actions";
+import CodexTool from "./codex/CodexTool";
+import { getCodexAction } from "./codex/actions";
+import { CODEX_TOOL_ID } from "./codex/meta";
 import ChronicleWidget from "./chronicle/ChronicleWidget";
 import QuestsTool from "./quests/QuestsTool";
 import QuestsWidget from "./quests/QuestsWidget";
@@ -194,6 +197,16 @@ export const TOOLS: ToolDefinition[] = [
     section: "histoire",
     short: "Quêtes",
     widget: { component: QuestsWidget, title: "Quêtes en cours", order: 16 },
+  },
+  {
+    id: CODEX_TOOL_ID, // "codex"
+    name: "Codex",
+    description: "Ce que ton groupe sait de l'archipel : peuples, personnages, factions et mystères, dévoilés au fil des séances.",
+    icon: "📚",
+    component: CodexTool,
+    preload: getCodexAction,
+    section: "histoire",
+    short: "Codex",
   },
   {
     id: CEMETERY_TOOL_ID, // "cimetiere"

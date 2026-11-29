@@ -37,7 +37,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   // MJ : le poste de commandement du groupe choisi (ce qui l'attend, la table, l'histoire, le port).
   if (isAdmin) {
     const { groupe } = await searchParams;
-    const data = await getAdminDashboard(groupe);
+    const data = await getAdminDashboard(groupe, user.focusGroupId);
     return (
       <>
         <Header user={user} />
@@ -96,7 +96,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
 
             {isAdmin && (
               <Widget title="Activité à bord" icon="⚓" wide>
-                <AdminActivity />
+                <AdminActivity groupId={user.focusGroupId} />
               </Widget>
             )}
 

@@ -18,6 +18,7 @@ import {
   setMapImageAction,
   setNextAction,
   goToAction,
+  moveStepAction,
   removeLastStepAction,
   setStepTravelAction,
   type IslandView,
@@ -249,14 +250,18 @@ function GroupMap({ group, isAdmin, busy, run }: { group: MapGroup; isAdmin: boo
           {isAdmin &&
             (idle ? (
               <>
-                {/* Trois façons d'ajouter : une étape du voyage (à pied ou en mer) ou un lieu seul. */}
-                <span className="map-add" role="group" aria-label="Ajouter sur la carte">
-                  {(["foot", "sea", "place"] as const).map((k) => (
-                    <button key={k} type="button" className={`btn btn-small${k === "place" ? " btn-ghost" : ""}`} onClick={() => setMode({ kind: "add", as: k })} disabled={busy}>
-                      ＋ {ADD_LABEL[k]}
-                    </button>
-                  ))}
-                </span>
+                {/* Les points se placent uniquement sur la carte d'une région : une étape (à pied ou en mer) ou un lieu seul. */}
+                {level ? (
+                  <span className="map-add" role="group" aria-label="Ajouter sur la carte">
+                    {(["foot", "sea", "place"] as const).map((k) => (
+                      <button key={k} type="button" className={`btn btn-small${k === "place" ? " btn-ghost" : ""}`} onClick={() => setMode({ kind: "add", as: k })} disabled={busy}>
+                        ＋ {ADD_LABEL[k]}
+                      </button>
+                    ))}
+                  </span>
+                ) : (
+                  <span className="muted small map-hint">{group.regions.length ? "Ouvre une région pour y placer des étapes et des lieux." : "Dessine d'abord une région : les étapes et les lieux se placent sur sa carte."}</span>
+                )}
                 {!level && (
                   <>
                     <button type="button" className="btn btn-ghost btn-small" onClick={() => (setMode({ kind: "draw", id: null, pts: [] }), setSelRegion(null), setSelIsle(null))} disabled={busy}>
@@ -764,9 +769,13 @@ function IslandPanel({ island, group, isAdmin, busy, run, onMove, onDeleted }: {
             <button type="button" className="btn btn-ghost btn-small" onClick={() => setEditing(true)}>
               Modifier
             </button>
-            <button type="button" className="btn btn-ghost btn-small" onClick={onMove}>
-              Déplacer
-            </button>
+            {island.regionId ? (
+              <button type="button" className="btn btn-ghost btn-small" onClick={onMove}>
+                Déplacer
+              </button>
+            ) : (
+              <span className="muted small">Sur l&apos;archipel : range-le dans une région (Modifier) pour le déplacer.</span>
+            )}
             <button
               type="button"
               className="btn btn-ghost btn-small danger-text"
@@ -813,7 +822,8 @@ function IslandEditor({
   const [status, setStatus] = useState<IslandStatusId>(island?.status ?? "seen");
   const [description, setDescription] = useState(island?.description ?? "");
   const startRegion = island ? island.regionId : (regionId ?? null);
-  const [where, setWhere] = useState<string>(startRegion ?? "");
+  // Nouveau lieu : sa région (jamais l'archipel) ; lieu existant : il reste où il est tant qu'on ne le range pas.
+  const [where, setWhere] = useState<string>(island ? (startRegion ?? "") : (startRegion ?? group.regions[0]?.id ?? ""));
   const [kind, setKind] = useState<AddKind>(addAs);
   const save = async () => {
     // Changer de carte : l'île repart au centre de sa nouvelle carte, le MJ la déplace ensuite.
@@ -875,7 +885,7 @@ function IslandEditor({
         <label className="field">
           <span className="label">Sur quelle carte</span>
           <select className="input" value={where} onChange={(e) => setWhere(e.target.value)}>
-            <option value="">La carte de l&apos;archipel</option>
+            {island && !island.regionId && <option value="">La carte de l&apos;archipel (à ranger dans une région)</option>}
             {group.regions.map((r) => (
               <option key={r.id} value={r.id}>
                 Région : {r.name}
@@ -971,6 +981,16 @@ function Voyage({ group, steps, isAdmin, busy, run, onPick }: { group: MapGroup;
                   {s.isle.id === group.harborId ? " · le Navire y mouille" : ""}
                 </span>
               </button>
+              {isAdmin && (
+                <span className="map-step-order">
+                  <button type="button" className="btn btn-ghost btn-small" disabled={busy || k === 0} aria-label={`Monter ${s.isle.name}`} title="Monter" onClick={() => run(moveStepAction(group.id, s.index, -1))}>
+                    <Arrow up />
+                  </button>
+                  <button type="button" className="btn btn-ghost btn-small" disabled={busy || k === steps.length - 1} aria-label={`Descendre ${s.isle.name}`} title="Descendre" onClick={() => run(moveStepAction(group.id, s.index, 1))}>
+                    <Arrow />
+                  </button>
+                </span>
+              )}
               {isAdmin && k > 0 && (
                 <button
                   type="button"
@@ -993,6 +1013,15 @@ function Voyage({ group, steps, isAdmin, busy, run, onPick }: { group: MapGroup;
         </button>
       )}
     </div>
+  );
+}
+
+/** Flèche au trait (monter / descendre une étape). */
+function Arrow({ up }: { up?: boolean }) {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={up ? "M12 19V5M6 11l6-6 6 6" : "M12 5v14M6 13l6 6 6-6"} />
+    </svg>
   );
 }
 

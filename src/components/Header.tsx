@@ -1,7 +1,8 @@
 // Navigation du site (composant serveur) : calcule les liens auxquels l'utilisateur a droit,
 // puis délègue l'affichage à AppNav (barre latérale, barre d'onglets mobile, recherche Ctrl+K).
 import { canUseTool } from "@/lib/auth";
-import { getUsers, type User } from "@/lib/db";
+import { getGroups, getUsers, type User } from "@/lib/db";
+import { focusGroupOf } from "@/lib/groups";
 import { NAV_SECTIONS, TOOLS } from "@/tools/registry";
 import AppNav, { type NavGroup, type NavItem } from "./AppNav";
 import { entitySheetOf } from "@/tools/homunculus/entity";
@@ -10,7 +11,7 @@ import SkyEntry from "@/tools/homunculus/astral/SkyEntry";
 import { NAV_ICONS } from "./navIcons";
 
 /** Ordre d'affichage des outils (les plus utilisés d'abord, c'est aussi l'ordre de la barre mobile). */
-const PRIORITY = ["personnage", "chronique", "carte", "marche", "planning", "quetes", "grimoire", "aide-memoire", "cimetiere", "des", "coffre", "homunculus-creator"];
+const PRIORITY = ["personnage", "chronique", "carte", "marche", "planning", "quetes", "codex", "grimoire", "aide-memoire", "cimetiere", "des", "coffre", "homunculus-creator"];
 const rank = (id: string) => (PRIORITY.includes(id) ? PRIORITY.indexOf(id) : PRIORITY.length);
 
 export default async function Header({ user }: { user: User }) {
@@ -47,8 +48,15 @@ export default async function Header({ user }: { user: User }) {
         .sort((a, b) => a.label.localeCompare(b.label, "fr"))
     : [];
 
+  // Sélecteur de groupe du MJ (en haut de la navigation).
+  const allGroups = isAdmin ? await getGroups() : [];
+  const groupPicker = isAdmin
+    ? { groups: allGroups.map((g) => ({ id: g.id, name: g.name })), current: focusGroupOf(user, allGroups)?.id ?? null }
+    : undefined;
+
   const nav = (
     <AppNav
+      groupPicker={groupPicker}
       groups={groups}
       primary={primary}
       players={players}
