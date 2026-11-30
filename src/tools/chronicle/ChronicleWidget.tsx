@@ -4,6 +4,7 @@ import { getCharacters, getChronicle, getGraves, getGroups, type User } from "@/
 import { visibleGroups } from "@/lib/groups";
 import { detectedEvents } from "./events";
 import { CHRONICLE_TOOL_ID, momentKind } from "./meta";
+import { plainSummary } from "./links";
 
 const HREF = `/outils/${CHRONICLE_TOOL_ID}`;
 const fmt = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
@@ -35,7 +36,7 @@ export default async function ChronicleWidget({ user }: { user: User }) {
               {multi && ` · ${group}`}
             </span>
             <strong className="chr-w-title">{s.title}</strong>
-            {s.summary && <span className="muted small chr-w-summary">{excerpt(s.summary)}</span>}
+            {s.summary && <span className="muted small chr-w-summary">{excerpt(plainSummary(s.summary))}</span>}
             {s.moments.length > 0 && (
               <span className="chr-w-moments" aria-label={`${s.moments.length} moments marquants`}>
                 {s.moments.slice(0, 8).map((m) => (

@@ -2,6 +2,7 @@
 // Ce qui attend le MJ entre deux séances, la table, l'histoire (quêtes cachées comprises), le port et l'activité.
 import {
   getActivity,
+  getArcs,
   getCharacters,
   getChronicle,
   getConcepts,
@@ -23,6 +24,7 @@ import { detectedEvents } from "@/tools/chronicle/events";
 import { itineraryOf } from "@/tools/carte/route";
 import { slotEnd, slotKey } from "@/tools/planning/types";
 import { tableToday } from "@/tools/planning/summary";
+import { plainSummary } from "@/tools/chronicle/links";
 import type { Isle } from "./dashboard";
 
 type Answer = "yes" | "maybe" | "no" | null;
@@ -57,6 +59,9 @@ export type AdminDashboard = {
   todos: AdminTodo[];
   seats: AdminSeat[];
   story: { number: number; title: string; date: string; summary: string; island: Isle | null } | null;
+  /** Arc en cours (comme pour les joueurs) et ses séances publiées, de la plus ancienne à la plus récente. */
+  arc: { number: number; title: string; pitch: string } | null;
+  episodes: { number: number; title: string; date: string; summary: string; island: Isle | null }[];
   drafts: number;
   quests: { id: string; title: string; giver: string; hidden: boolean }[];
   questsReady: number;
@@ -71,7 +76,7 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n > 1 ? man
 
 /** `onlyGroupId` : groupe choisi dans le sélecteur du haut (les autres groupes disparaissent du tableau de bord). */
 export async function getAdminDashboard(wantedGroupId?: string, onlyGroupId?: string | null): Promise<AdminDashboard> {
-  const [allGroups, islands, sessions, quests, polls, chars, users, shops, purchases, proposals, concepts, graves] = await Promise.all([
+  const [allGroups, islands, sessions, quests, polls, chars, users, shops, purchases, proposals, concepts, graves, arcs] = await Promise.all([
     getGroups(),
     getIslands(),
     getChronicle(),
@@ -84,6 +89,7 @@ export async function getAdminDashboard(wantedGroupId?: string, onlyGroupId?: st
     getProposals(),
     getConcepts(),
     getGraves(),
+    getArcs(),
   ]);
   const focus = onlyGroupId ? allGroups.find((x) => x.id === onlyGroupId) : undefined;
   const groups = focus ? [focus] : allGroups;
@@ -185,7 +191,15 @@ export async function getAdminDashboard(wantedGroupId?: string, onlyGroupId?: st
     const drafts = groupSessions.filter((s) => s.draft);
     const last = published.at(-1);
     const lastIsl = last?.islandId ? byId.get(last.islandId) : undefined;
-    const story = last ? { number: published.length, title: /^s[ée]ance\s*\d+$/i.test(last.title.trim()) ? "" : last.title, date: last.date, summary: last.summary, island: lastIsl ? isle(lastIsl) : null } : null;
+    const story = last ? { number: published.length, title: /^s[ée]ance\s*\d+$/i.test(last.title.trim()) ? "" : last.title, date: last.date, summary: plainSummary(last.summary), island: lastIsl ? isle(lastIsl) : null } : null;
+    const sameAsNumber = (title: string) => /^s[ée]ance\s*\d+$/i.test(title.trim());
+    const launched = arcs.filter((a) => a.groupId === g.id && a.status !== "planned").sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    const openArc = launched.find((a) => a.status === "open");
+    const arc = openArc ? { number: launched.indexOf(openArc) + 1, title: openArc.title, pitch: openArc.pitch } : null;
+    const episodes = (openArc ? published.filter((s) => s.arcId === openArc.id) : published).slice(-8).map((s) => {
+      const isl = s.islandId ? byId.get(s.islandId) : undefined;
+      return { number: published.indexOf(s) + 1, title: sameAsNumber(s.title) ? "" : s.title, date: s.date, summary: plainSummary(s.summary), island: isl ? isle(isl) : null };
+    });
     const groupQuests = quests.filter((q) => q.groupId === g.id);
     const openQuests = groupQuests.filter((q) => q.status === "open").map((q) => ({ id: q.id, title: q.title, giver: q.giver, hidden: !q.visible }));
     const questsReady = groupQuests.filter((q) => q.status === "todo").length;
@@ -245,6 +259,8 @@ export async function getAdminDashboard(wantedGroupId?: string, onlyGroupId?: st
       todos,
       seats,
       story,
+      arc,
+      episodes,
       drafts: drafts.length,
       quests: openQuests,
       questsReady,
@@ -254,7 +270,7 @@ export async function getAdminDashboard(wantedGroupId?: string, onlyGroupId?: st
     };
   };
 
-  const empty: AdminDashboard = { groups: [], group: null, harbor: null, nextIsland: null, route: [], next: null, later: [], todos: [], seats: [], story: null, drafts: 0, quests: [], questsReady: 0, port: null, graves: [], activity: [] };
+  const empty: AdminDashboard = { groups: [], group: null, harbor: null, nextIsland: null, route: [], next: null, later: [], todos: [], seats: [], story: null, arc: null, episodes: [], drafts: 0, quests: [], questsReady: 0, port: null, graves: [], activity: [] };
   if (!groups.length) return empty;
   const g = groups.find((x) => x.id === wantedGroupId) ?? groups[0];
   const built = await build(g.id);

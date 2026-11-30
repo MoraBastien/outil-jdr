@@ -3,8 +3,6 @@
 // Il apparaîtra automatiquement dans la page admin pour être attribué aux joueurs.
 import type { ComponentType, ReactNode } from "react";
 import type { User } from "@/lib/db";
-import DiceRoller from "./dice/DiceRoller";
-import DiceWidget from "./dice/DiceWidget";
 import HomunculusEntry from "./homunculus/HomunculusEntry";
 import HomunculusWidget from "./homunculus/HomunculusWidget";
 import CharacterHost from "./character/CharacterHost";
@@ -119,16 +117,6 @@ export const NAV_SECTIONS = [
 export type NavSection = (typeof NAV_SECTIONS)[number]["id"];
 
 export const TOOLS: ToolDefinition[] = [
-  {
-    id: "des",
-    name: "Lanceur de dés",
-    description: "Lance des dés (d4, d6, d20…) ou une formule comme 2d6+3.",
-    icon: "🎲",
-    component: DiceRoller,
-    section: "escale",
-    short: "Dés",
-    widget: { component: DiceWidget, title: "Jet rapide", order: 30 },
-  },
   {
     id: HOMUNCULUS_META.id, // "homunculus-creator"
     name: HOMUNCULUS_META.name,

@@ -94,7 +94,7 @@ async function main() {
       let user = db.users.find((u) => normalizeCode(u.code) === code);
       if (user && user.role !== "player") throw new Error(`Le code ${code} appartient déjà à un compte MJ : abandon.`);
       if (!user) {
-        user = { id: randomUUID(), name: p.name, code, role: "player", tools: ["des"], groupIds: [], profile: { fields: [], notes: "" } } satisfies User;
+        user = { id: randomUUID(), name: p.name, code, role: "player", tools: [], groupIds: [], profile: { fields: [], notes: "" } } satisfies User;
         db.users.push(user);
         lines.push(`Joueur ${p.name} créé (code ${code}).`);
       } else lines.push(`Joueur ${user.name} (code ${code}) déjà présent.`);

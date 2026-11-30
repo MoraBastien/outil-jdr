@@ -8,6 +8,7 @@ import {
   deleteArcAction,
   deleteSessionAction,
   getChronicleAction,
+  previewLinksAction,
   saveArcAction,
   saveSessionAction,
   type ArcInput,
@@ -15,12 +16,36 @@ import {
   type ChronicleGroup,
   type ChronicleResult,
   type ChronicleView,
+  type LinkProposal,
   type SessionInput,
   type SessionView,
 } from "./actions";
 import type { DetectedEvent } from "./events";
 import QuestSummary from "../quests/QuestSummary";
 import { MAX_MOMENTS, MOMENT_KINDS, momentKind } from "./meta";
+import { normName, parseLinks, summaryParts } from "./links";
+import LinkReview from "./LinkReview";
+import { wrapSelection } from "text-field-edit";
+
+/**
+ * Résumé : sélectionner un nom puis taper « [ » l'entoure de [[ ]] (au lieu de remplacer la sélection).
+ * Les espaces autour de la sélection restent dehors ; Ctrl/Cmd+Z annule comme une frappe normale (text-field-edit).
+ * Pas de touche modificatrice testée : sur un clavier AZERTY, « [ » se tape avec Alt ou AltGr.
+ */
+function wrapOnBracket(e: React.KeyboardEvent<HTMLTextAreaElement>) {
+  if (e.key !== "[" || e.metaKey) return;
+  const el = e.currentTarget;
+  const v = el.value;
+  let a = el.selectionStart;
+  let b = el.selectionEnd;
+  while (a < b && /\s/.test(v[a])) a++;
+  while (b > a && /\s/.test(v[b - 1])) b--;
+  // Rien de sélectionné, ou plusieurs lignes (un lien tient sur une ligne) : la touche garde son effet normal.
+  if (a === b || v.slice(a, b).includes("\n")) return;
+  e.preventDefault();
+  el.setSelectionRange(a, b);
+  wrapSelection(el, "[[", "]]");
+}
 
 const dateFmt = new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 const fmtDate = (d: string) => {
@@ -125,6 +150,7 @@ function GroupChronicle({ group, isAdmin, busy, run }: { group: ChronicleGroup; 
           <SessionCard
             key={s.id}
             session={s}
+            group={group}
             latest={s.id === latestId}
             delay={i}
             isAdmin={isAdmin}
@@ -215,6 +241,7 @@ function GroupChronicle({ group, isAdmin, busy, run }: { group: ChronicleGroup; 
 
 function SessionCard({
   session: s,
+  group,
   latest,
   delay,
   isAdmin,
@@ -224,6 +251,7 @@ function SessionCard({
   onQuest,
 }: {
   session: SessionView;
+  group: ChronicleGroup;
   latest: boolean;
   delay: number;
   isAdmin: boolean;
@@ -258,7 +286,11 @@ function SessionCard({
             {s.draft && <span className="chip chip-warn">Brouillon · invisible des joueurs</span>}
           </span>
         </header>
-        {s.summary && <p className="chr-summary">{s.summary}</p>}
+        {s.summary && (
+          <p className="chr-summary">
+            <SummaryText text={s.summary} group={group} isAdmin={isAdmin} onQuest={onQuest} />
+          </p>
+        )}
         {s.quests.length > 0 && (
           <ul className="chr-quests-line">
             {s.quests.map((q) => (
@@ -311,6 +343,43 @@ function SessionCard({
         )}
       </article>
     </li>
+  );
+}
+
+/** Résumé avec ses liens [[…]] : entrée du Codex (page du Codex) ou quête (son résumé). Sans cible visible : texte simple. */
+function SummaryText({ text, group, isAdmin, onQuest }: { text: string; group: ChronicleGroup; isAdmin: boolean; onQuest: (id: string) => void }) {
+  return (
+    <>
+      {summaryParts(text).map((part, i) => {
+        if ("text" in part) return <span key={i}>{part.text}</span>;
+        const l = part.link;
+        if (l.kind === "codex") {
+          const e = group.codexLinks.find((x) => normName(x.name) === normName(l.target));
+          if (e)
+            return (
+              <Link key={i} href={`/outils/codex?entree=${e.id}`} className="chr-link" title={`Codex : ${e.name}`}>
+                {l.label}
+              </Link>
+            );
+        } else {
+          const q = group.questSummaries.find((x) => normName(x.title) === normName(l.target));
+          if (q)
+            return (
+              <button key={i} type="button" className="chr-link quest" onClick={() => onQuest(q.id)} title={`Quête : ${q.title}`}>
+                {l.label}
+              </button>
+            );
+        }
+        // MJ : un lien qui ne mène nulle part (pas encore créé, ou ignoré) reste repérable.
+        return isAdmin ? (
+          <span key={i} className="chr-link-missing" title="Lien sans entrée : modifie la séance pour la créer">
+            {l.label}
+          </span>
+        ) : (
+          <span key={i}>{l.label}</span>
+        );
+      })}
+    </>
   );
 }
 
@@ -565,6 +634,11 @@ function SessionEditor({
     () => session?.moments.map((m, i) => ({ key: i, kind: m.kind, text: m.text, characterIds: m.characters.map((c) => c.id), source: m.source })) ?? [],
   );
   const [nextKey, setNextKey] = useState(rows.length + 1);
+  // Récapitulatif des liens [[…]] avant publication (null : on écrit encore).
+  const [review, setReview] = useState<LinkProposal[] | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [reviewError, setReviewError] = useState<string | null>(null);
+  const links = parseLinks(summary);
   const used = new Set(rows.map((r) => r.source).filter(Boolean));
   const pending = group.pending.filter((e) => !used.has(e.source));
 
@@ -574,13 +648,28 @@ function SessionEditor({
   };
   const update = (key: number, patch: Partial<Row>) => setRows((r) => r.map((x) => (x.key === key ? { ...x, ...patch } : x)));
   const addEvent = (e: DetectedEvent) => add({ kind: e.kind, text: e.text, characterIds: [e.character.id], source: e.source });
+  const input = (): SessionInput => ({ id: session?.id ?? null, groupId: group.id, date, title, summary, draft, islandId: islandId || null, arcId: arcId || null, moments: rows.map(({ kind, text, characterIds, source }) => ({ kind, text, characterIds, source })) });
+  const publishLabel = session ? "Enregistrer" : "Publier la séance";
 
   return (
     <form
       className="chr-editor"
-      onSubmit={(e) => {
+      onSubmit={async (e) => {
         e.preventDefault();
-        onSave({ id: session?.id ?? null, groupId: group.id, date, title, summary, draft, islandId: islandId || null, arcId: arcId || null, moments: rows.map(({ kind, text, characterIds, source }) => ({ kind, text, characterIds, source })) });
+        // Publication avec des liens : d'abord le récapitulatif. Un brouillon ne crée rien.
+        if (!draft && links.length > 0 && !review) {
+          setChecking(true);
+          setReviewError(null);
+          try {
+            setReview(await previewLinksAction(group.id, session?.id ?? null, summary));
+          } catch {
+            setReviewError("Impossible de préparer le récapitulatif. Réessaie.");
+          } finally {
+            setChecking(false);
+          }
+          return;
+        }
+        onSave(input());
       }}
     >
       <h2 className="subtitle">{session ? `Modifier la séance ${session.number}` : `Nouvelle séance · ${group.name}`}</h2>
@@ -623,7 +712,35 @@ function SessionEditor({
       )}
       <label className="field">
         <span className="label">Résumé</span>
-        <textarea className="input textarea" rows={5} value={summary} onChange={(e) => setSummary(e.target.value)} maxLength={8000} placeholder="Ce qui s'est passé, en quelques lignes…" />
+        <textarea
+          className="input textarea"
+          rows={5}
+          value={summary}
+          onChange={(e) => {
+            setSummary(e.target.value);
+            setReview(null);
+          }}
+          maxLength={8000}
+          placeholder="Ce qui s'est passé, en quelques lignes…"
+          onKeyDown={wrapOnBracket}
+          aria-describedby="chr-links-help"
+        />
+        <span id="chr-links-help" className="chr-links-help muted small">
+          {links.length > 0 ? (
+            <>
+              <strong>
+                {links.length} lien{links.length > 1 ? "s" : ""} :
+              </strong>{" "}
+              {links.map((l) => (l.kind === "quest" ? `📜 ${l.target}` : l.target)).join(" · ")}
+              {draft ? " (appliqués à la publication)" : ""}
+            </>
+          ) : (
+            <>
+              Sélectionne un nom et tape <kbd>[</kbd> pour le mettre entre <code>[[crochets]]</code> : il ira dans le Codex. Pour une quête :{" "}
+              <code>[[quête: Titre]]</code>, <code>[[quête finie: Titre]]</code>, <code>[[quête échouée: Titre]]</code>.
+            </>
+          )}
+        </span>
       </label>
 
       {pending.length > 0 && (
@@ -700,17 +817,33 @@ function SessionEditor({
       </div>
 
       <label className="check">
-        <input type="checkbox" checked={draft} onChange={(e) => setDraft(e.target.checked)} />
+        <input
+          type="checkbox"
+          checked={draft}
+          onChange={(e) => {
+            setDraft(e.target.checked);
+            setReview(null);
+          }}
+        />
         <span>Brouillon (invisible des joueurs tant que tu ne le publies pas)</span>
       </label>
-      <div className="pl-actions">
-        <button className="btn" disabled={busy}>
-          {draft ? "Enregistrer le brouillon" : session ? "Enregistrer" : "Publier la séance"}
-        </button>
-        <button type="button" className="btn btn-ghost" onClick={onCancel}>
-          Annuler
-        </button>
-      </div>
+      {reviewError && (
+        <p className="flash flash-error" role="alert">
+          {reviewError}
+        </p>
+      )}
+      {review ? (
+        <LinkReview proposals={review} busy={busy} publishLabel={publishLabel} onBack={() => setReview(null)} onConfirm={(decisions) => onSave({ ...input(), links: decisions })} />
+      ) : (
+        <div className="pl-actions">
+          <button className="btn" disabled={busy || checking}>
+            {checking ? "Préparation…" : draft ? "Enregistrer le brouillon" : links.length > 0 ? `${publishLabel}…` : publishLabel}
+          </button>
+          <button type="button" className="btn btn-ghost" onClick={onCancel}>
+            Annuler
+          </button>
+        </div>
+      )}
     </form>
   );
 }

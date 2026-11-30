@@ -11,7 +11,7 @@ import SkyEntry from "@/tools/homunculus/astral/SkyEntry";
 import { NAV_ICONS } from "./navIcons";
 
 /** Ordre d'affichage des outils (les plus utilisés d'abord, c'est aussi l'ordre de la barre mobile). */
-const PRIORITY = ["personnage", "chronique", "carte", "marche", "planning", "quetes", "codex", "grimoire", "aide-memoire", "cimetiere", "des", "coffre", "homunculus-creator"];
+const PRIORITY = ["personnage", "chronique", "carte", "marche", "planning", "quetes", "codex", "grimoire", "aide-memoire", "cimetiere", "coffre", "homunculus-creator"];
 const rank = (id: string) => (PRIORITY.includes(id) ? PRIORITY.indexOf(id) : PRIORITY.length);
 
 export default async function Header({ user }: { user: User }) {

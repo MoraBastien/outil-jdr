@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { requireAdmin } from "@/lib/auth";
 import { updateDb, normalizeCode, generateCode, randomUUID, type ProfileField, type User, type PlayerKind } from "@/lib/db";
 import { TOOLS } from "@/tools/registry";
-import { addMember, isAutoTool, removeMember } from "@/lib/groups";
+import { OPTIONAL_TOOL_IDS, addMember, isAutoTool, removeMember } from "@/lib/groups";
 import { clampEcho } from "@/tools/homunculus/echo";
 
 function back(path: string, params: Record<string, string> = {}): never {
@@ -143,6 +143,22 @@ export async function renameGroup(formData: FormData): Promise<void> {
     if (g) g.name = name;
   });
   back("/admin", { ok: "Groupe renommé." });
+}
+
+/** Outils optionnels ouverts aux joueurs d’un groupe : les cases cochées sont actives, les autres coupées. */
+export async function setGroupTools(formData: FormData): Promise<void> {
+  await requireAdmin();
+  const id = String(formData.get("groupId") ?? "");
+  const on = new Set(formData.getAll("tools").map(String));
+  let name = "";
+  await updateDb((db) => {
+    const g = (db.groups ?? []).find((x) => x.id === id);
+    if (!g) return;
+    name = g.name;
+    g.disabledTools = OPTIONAL_TOOL_IDS.filter((t) => !on.has(t));
+  });
+  if (!name) back("/admin", { error: "Groupe introuvable." });
+  back("/admin", { ok: `Outils de « ${name} » enregistrés.` });
 }
 
 /** Supprime le groupe et ses sondages. Les fiches de personnage sont gardées (archive du MJ). */

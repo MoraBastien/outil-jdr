@@ -21,7 +21,7 @@ export type EditorPlayer = {
   notes: string;
 };
 
-export type EditorTool = { id: string; name: string; icon: string; description: string; byGroup?: boolean; always?: boolean; byKind?: boolean };
+export type EditorTool = { id: string; name: string; icon: string; description: string; byGroup?: boolean; always?: boolean; byKind?: boolean; optional?: boolean };
 
 const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // sans 0/O, 1/I/L
 
@@ -48,7 +48,7 @@ export default function PlayerEditor({
 }: {
   player: EditorPlayer;
   tools: EditorTool[];
-  groups: { id: string; name: string }[];
+  groups: { id: string; name: string; off: string[] }[];
   maxEcho: number;
 }) {
   const [code, setCode] = useState(player.code);
@@ -182,6 +182,28 @@ export default function PlayerEditor({
         <h2 className="subtitle">Outils autorisés</h2>
         <div className="tool-toggles">
           {tools.map((t) => {
+            // Outils optionnels : activés ou coupés groupe par groupe, sur la page Administration.
+            if (t.optional) {
+              const mine = groups.filter((g) => memberOf.includes(g.id));
+              const openIn = mine.filter((g) => !g.off.includes(t.id));
+              const text =
+                mine.length === 0
+                  ? "Bloqué : le joueur n'est dans aucun groupe."
+                  : openIn.length === 0
+                    ? "Coupé pour son groupe : réactive-le depuis l'administration."
+                    : openIn.length < mine.length
+                      ? `Actif : ouvert dans ${openIn.map((g) => g.name).join(", ")}.`
+                      : "Actif pour son groupe.";
+              return (
+                <div key={t.id} className={`tool-toggle auto${openIn.length > 0 ? " on" : ""}`}>
+                  <span className="tool-icon">{t.icon}</span>
+                  <span className="stack-xs">
+                    <strong>{t.name}</strong>
+                    <span className="muted small">{text}</span>
+                  </span>
+                </div>
+              );
+            }
             if (t.always) {
               return (
                 <div key={t.id} className="tool-toggle auto on">

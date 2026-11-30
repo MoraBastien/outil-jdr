@@ -1,6 +1,6 @@
 import { requireAdmin } from "@/lib/auth";
 import { getUsers, getAllHomunculi, getGroups } from "@/lib/db";
-import { isAutoTool, membersOf, userGroupIds } from "@/lib/groups";
+import { OPTIONAL_TOOL_IDS, groupHasTool, isAutoTool, membersOf, userGroupIds } from "@/lib/groups";
 import { TOOLS } from "@/tools/registry";
 import Header from "@/components/Header";
 import Flash from "@/components/Flash";
@@ -9,6 +9,7 @@ import { clampEcho } from "@/tools/homunculus/echo";
 import { isEntityPlayer } from "@/tools/homunculus/entity";
 import { addGroupMember, createGroup, createPlayer, deleteGroup, removeGroupMember, renameGroup } from "./actions";
 import PlayerList, { type PlayerRow } from "./PlayerList";
+import GroupTools from "./GroupTools";
 import PageMain from "@/components/PageMain";
 
 export default async function AdminPage({
@@ -20,6 +21,7 @@ export default async function AdminPage({
   const { error, ok } = await searchParams;
   const [users, homunculi, groups] = await Promise.all([getUsers(), getAllHomunculi(), getGroups()]);
   const players = users.filter((u) => u.role === "player");
+  const optionalTools = OPTIONAL_TOOL_IDS.flatMap((id) => TOOLS.filter((t) => t.id === id)).map((t) => ({ id: t.id, name: t.name, icon: t.icon }));
   const groupName = new Map(groups.map((g) => [g.id, g.name]));
 
   const rows: PlayerRow[] = players
@@ -53,8 +55,8 @@ export default async function AdminPage({
           <p className="eyebrow">Administration</p>
           <h1 className="title">Joueurs &amp; outils</h1>
           <p className="muted">
-            Crée les joueurs et range-les dans des groupes de jeu. Être dans un groupe donne accès au planning et à la fiche de personnage de ce
-            groupe ; les autres outils se cochent sur la page du joueur.
+            Crée les joueurs et range-les dans des groupes de jeu. Être dans un groupe donne accès à la fiche, au planning et à la chronique de ce groupe ; les autres outils
+            s&apos;activent groupe par groupe.
           </p>
         </div>
 
@@ -156,6 +158,7 @@ export default async function AdminPage({
                       <button className="btn btn-ghost btn-small">Ajouter</button>
                     </form>
                   )}
+                  <GroupTools groupId={g.id} groupName={g.name} tools={optionalTools} enabled={optionalTools.filter((t) => groupHasTool(g, t.id)).map((t) => t.id)} />
                   <footer className="group-foot">
                     <details className="group-more">
                       <summary className="link-btn">Renommer</summary>

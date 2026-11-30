@@ -358,7 +358,7 @@ export default function PlayerDashboard({ data, greeting, name }: { data: Data; 
           </section>
 
           {/* ---------- Les quêtes ---------- */}
-          {data.quests.length > 0 && (
+          {data.tools.quests && data.quests.length > 0 && (
             <section className="sv-panel" aria-labelledby="sv-quests">
               <header className="sv-row-head">
                 <h2 id="sv-quests" className="sv-h small">
@@ -382,7 +382,7 @@ export default function PlayerDashboard({ data, greeting, name }: { data: Data; 
           )}
 
           {/* ---------- Le port ---------- */}
-          {data.harbor && data.shops.length > 0 ? (
+          {!data.tools.market ? null : data.harbor && data.shops.length > 0 ? (
             <section className="sv-panel" aria-labelledby="sv-port">
               <header className="sv-row-head">
                 <h2 id="sv-port" className="sv-h small">

@@ -15,6 +15,19 @@ export const isEntityTool = (toolId: string) => ENTITY_TOOL_IDS.includes(toolId)
 /** Outils dont l'accès est automatique (pas de case à cocher dans l'admin). */
 export const isAutoTool = (toolId: string) => isGroupTool(toolId) || isAlwaysTool(toolId) || isEntityTool(toolId);
 
+/**
+ * Outils que le MJ peut activer ou couper groupe par groupe (page admin). La fiche, le planning et la chronique
+ * restent toujours ouverts : c’est le cœur du site.
+ */
+export const OPTIONAL_TOOL_IDS = ["quetes", "codex", "carte", "marche", "equipage", "cimetiere", "grimoire", "aide-memoire", "coffre"];
+export const isOptionalTool = (toolId: string) => OPTIONAL_TOOL_IDS.includes(toolId);
+export const groupHasTool = (group: Pick<Group, "disabledTools">, toolId: string) => !(group.disabledTools ?? []).includes(toolId);
+/** Outils optionnels coupés dans TOUS les groupes du joueur (un outil actif dans un seul de ses groupes reste visible). */
+export const offToolsFor = (user: Pick<User, "groupIds">, groups: Group[]) => {
+  const mine = groups.filter((g) => userGroupIds(user).includes(g.id));
+  return mine.length ? OPTIONAL_TOOL_IDS.filter((t) => mine.every((g) => !groupHasTool(g, t))) : [];
+};
+
 export const userGroupIds = (user: Pick<User, "groupIds">) => user.groupIds ?? [];
 
 /** Joueurs membres d'un groupe. */

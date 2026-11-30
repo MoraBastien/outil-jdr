@@ -2,14 +2,16 @@
 // Actions serveur de la chronique : une frise des séances par groupe. Le MJ écrit, les membres lisent.
 
 import { requireUser, canUseTool } from "@/lib/auth";
-import { getArcs, getCharacters, getChronicle, getGraves, getGroups, getIslands, getPolls, getQuests, getUsers, randomUUID, updateDb, type ArcStatus, type ChronicleMoment, type User } from "@/lib/db";
+import { getArcs, getCharacters, getChronicle, getCodex, getGraves, getGroups, getIslands, getPolls, getQuests, getUsers, randomUUID, updateDb, type ArcStatus, type ChronicleMoment, type CodexFamily, type CodexState, type Db, type User } from "@/lib/db";
 import { logActivity } from "@/lib/activity";
-import { visibleGroups } from "@/lib/groups";
+import { groupHasTool, visibleGroups } from "@/lib/groups";
 import { tableToday } from "@/tools/planning/summary";
 import type { CharacterState } from "@/tools/character/types";
 import type { QuestSummaryData } from "@/tools/quests/QuestSummary";
 import { detectedEvents, type DetectedEvent } from "./events";
 import { CHRONICLE_TOOL_ID, MAX_MOMENTS, isMomentKind } from "./meta";
+import { looksLike, normName, parseLinks, type QuestEvent, type SummaryLink } from "./links";
+import { CODEX_FAMILIES, isCodexFamily, isCodexState } from "@/tools/codex/meta";
 
 export type MomentView = ChronicleMoment & { mine: boolean };
 export type SessionView = {
@@ -48,8 +50,36 @@ export type ChronicleGroup = {
   islands: { id: string; name: string }[];
   /** MJ : île où mouille le Navire (proposée pour une nouvelle séance). */
   harborId: string | null;
+  /** Entrées du Codex que les liens du résumé peuvent ouvrir (vide si le Codex est coupé pour ce groupe). */
+  codexLinks: CodexLinkTarget[];
 };
 export type ChronicleView = { isAdmin: boolean; groups: ChronicleGroup[] };
+
+/** Entrée du Codex vers laquelle un lien [[…]] du résumé peut pointer (cachées : MJ seulement). */
+export type CodexLinkTarget = { id: string; name: string };
+
+/** Récapitulatif d'un lien du résumé, préparé avant la publication. */
+export type LinkProposal = SummaryLink & {
+  key: string;
+  /** Codex : l'entrée de même nom, et si elle a déjà appris quelque chose à cette séance. */
+  entry: { id: string; name: string; family: CodexFamily; state: CodexState; linkedHere: boolean } | null;
+  /** Codex : entrées au nom proche (« Halvar » / « Maître Halvar »). */
+  similar: { id: string; name: string; family: CodexFamily; state: CodexState }[];
+  /** Codex, nouvelle entrée : famille devinée d'après le nom, et l'île de même nom. */
+  guess: { family: CodexFamily; islandId: string | null };
+  /** Quête : celle de même titre (ou de titre proche), et si cette séance l'a déjà lancée ou close. */
+  quest: { id: string; title: string; status: "todo" | "open" | "done" | "failed"; visible: boolean; linkedHere: boolean } | null;
+  similarQuests: { id: string; title: string }[];
+};
+
+/** Choix du MJ pour un lien, appliqué à la publication. */
+export type LinkDecision =
+  | { raw: string; label: string; kind: "codex"; action: "skip" }
+  | { raw: string; label: string; kind: "codex"; action: "link"; entryId: string; state: CodexState; learned: string }
+  | { raw: string; label: string; kind: "codex"; action: "create"; name: string; family: CodexFamily; state: CodexState; learned: string; islandId: string | null }
+  | { raw: string; label: string; kind: "quest"; action: "skip" }
+  | { raw: string; label: string; kind: "quest"; action: "link"; questId: string; event: QuestEvent }
+  | { raw: string; label: string; kind: "quest"; action: "create"; title: string; event: QuestEvent; giver: string; description: string };
 export type ChronicleResult = { ok: true; view: ChronicleView } | { ok: false; error: string };
 
 export type SessionInput = {
@@ -63,6 +93,8 @@ export type SessionInput = {
   /** Absent pour une nouvelle séance : l'arc en cours. */
   arcId?: string | null;
   moments: { kind: string; text: string; characterIds: string[]; source?: string }[];
+  /** Choix du récapitulatif des liens [[…]] (à la publication). */
+  links?: LinkDecision[];
 };
 
 export type ArcInput = { id?: string | null; groupId: string; title: string; pitch: string; summary: string; status: ArcStatus };
@@ -77,7 +109,7 @@ async function requireToolUser(): Promise<User> {
 }
 
 async function view(user: User): Promise<ChronicleView> {
-  const [allGroups, sessions, chars, graves, users, polls, quests, islands, allArcs] = await Promise.all([
+  const [allGroups, sessions, chars, graves, users, polls, quests, islands, allArcs, codex] = await Promise.all([
     getGroups(),
     getChronicle(),
     getCharacters(),
@@ -87,6 +119,7 @@ async function view(user: User): Promise<ChronicleView> {
     getQuests(),
     getIslands(),
     getArcs(),
+    getCodex(),
   ]);
   const isAdmin = user.role === "admin";
   const today = tableToday();
@@ -166,6 +199,10 @@ async function view(user: User): Promise<ChronicleView> {
         suggestedDate: confirmed.at(-1) ?? today,
         islands: isAdmin ? islands.filter((i) => i.groupId === g.id).map((i) => ({ id: i.id, name: i.name })) : [],
         harborId: isAdmin ? (g.harborIslandId ?? null) : null,
+        codexLinks:
+          isAdmin || (canUseTool(user, "codex") && groupHasTool(g, "codex"))
+            ? codex.filter((e) => e.groupId === g.id && (isAdmin || e.state !== "hidden")).map((e) => ({ id: e.id, name: e.name }))
+            : [],
       };
     }),
   };
@@ -231,12 +268,166 @@ export async function saveSessionAction(input: SessionInput): Promise<ChronicleR
       id = randomUUID();
       list.push({ id, groupId, date, title, summary, moments, draft, islandId, arcId, createdAt: now, updatedAt: now });
     }
+    // Récapitulatif des liens [[…]] : entrées du Codex et quêtes créées, complétées ou closes à cette séance.
+    if (!draft && Array.isArray(input.links) && input.links.length) {
+      const s = list.find((x) => x.id === id)!;
+      s.summary = applyLinks(db, groupId, id, s.summary, input.links, now);
+    }
     // Une escale racontée : l'île devient « visitée ».
     const island = islandId ? (db.islands ?? []).find((i) => i.id === islandId) : undefined;
     if (island && !draft && island.status !== "visited") island.status = "visited";
     if (published) logActivity(db, { groupId, kind: "chronicle", text: `Le journal de bord est publié : « ${title} »${island ? `, à ${island.name}` : ""}.`, href: "/outils/chronique", key: `chronicle:${id}` });
     return null;
   });
+}
+
+const PERSON = /^(capitaine|ma[iî]tre(sse)?|fr[eè]re|s[oœ]eur|dame|sire|seigneur|roi|reine|prince(sse)?|p[eè]re|m[eè]re|le vieux|la vieille|lady|lord|docteur|baron(ne)?|comte(sse)?|duc|duchesse)\b/i;
+const FACTION = /^(la |les |l')?(guilde|ordre|confr[ée]rie|cercle|compagnie|pavillons?|clan|culte|[ée]glise|conseil|garde|flotte|ligue|maison|famille|bande)\b/i;
+const PLACE = /^(l'|le |la |les )?([îi]le|[îi]les|port|cap|mont|for[eê]t|r[ée]cif|baie|village|cit[ée]|temple|tour|phare|grotte|crypte|marais|anse|fort|ch[aâ]teau|taverne|auberge|march[ée]|ruines?|lac|rivi[eè]re|col|plaine|pic|d[ée]troit|archipel)\b/i;
+function guessFamily(name: string): CodexFamily {
+  if (PERSON.test(name)) return "personnages";
+  if (FACTION.test(name)) return "factions";
+  if (PLACE.test(name)) return "lieux";
+  if (/^les\s+\S+s\b/i.test(name)) return "peuples";
+  return "personnages";
+}
+
+/** Prépare le récapitulatif des liens [[…]] d'un résumé, avant publication (MJ). */
+export async function previewLinksAction(groupId: string, sessionId: string | null, summary: string): Promise<LinkProposal[]> {
+  const user = await requireToolUser();
+  if (user.role !== "admin") return [];
+  const [codex, quests, islands] = await Promise.all([getCodex(), getQuests(), getIslands()]);
+  const entries = codex.filter((e) => e.groupId === groupId);
+  const groupQuests = quests.filter((q) => q.groupId === groupId);
+  const groupIslands = islands.filter((i) => i.groupId === groupId);
+  return parseLinks(String(summary ?? "").slice(0, 8000)).map((l) => {
+    const key = `${l.kind}:${normName(l.target)}:${l.event ?? ""}`;
+    const exact = l.kind === "codex" ? entries.find((e) => normName(e.name) === normName(l.target)) : undefined;
+    const isle = groupIslands.find((i) => normName(i.name) === normName(l.target));
+    const q = l.kind === "quest" ? (groupQuests.find((x) => normName(x.title) === normName(l.target)) ?? null) : null;
+    return {
+      ...l,
+      key,
+      entry: exact
+        ? { id: exact.id, name: exact.name, family: exact.family, state: exact.state, linkedHere: Boolean(sessionId) && (exact.learned.some((x) => x.sessionId === sessionId) || exact.sessionId === sessionId) }
+        : null,
+      similar: l.kind === "codex" && !exact ? entries.filter((e) => looksLike(e.name, l.target)).slice(0, 3).map((e) => ({ id: e.id, name: e.name, family: e.family, state: e.state })) : [],
+      guess: { family: isle ? "lieux" : guessFamily(l.target), islandId: isle?.id ?? null },
+      quest: q
+        ? {
+            id: q.id,
+            title: q.title,
+            status: q.status,
+            visible: q.visible,
+            linkedHere: Boolean(sessionId) && (l.event === "start" ? q.startSessionId === sessionId && q.status !== "todo" : q.endSessionId === sessionId && q.status === l.event),
+          }
+        : null,
+      similarQuests: l.kind === "quest" && !q ? groupQuests.filter((x) => looksLike(x.title, l.target)).slice(0, 3).map((x) => ({ id: x.id, title: x.title })) : [],
+    };
+  });
+}
+
+const RANK: Record<CodexState, number> = { hidden: 0, heard: 1, known: 2 };
+const clip = (s: unknown, n: number) => String(s ?? "").trim().slice(0, n);
+
+/** Applique les choix du récapitulatif ; renvoie le résumé, liens réécrits vers le nom exact (« [[Maître Halvar|Halvar]] »). */
+function applyLinks(db: Db, groupId: string, sessionId: string, summary: string, links: LinkDecision[], now: string): string {
+  const told: string[] = [];
+  let text = summary;
+  const rewrite = (raw: string, target: string, label: string, prefix = "") => {
+    if (!raw || !text.includes(raw)) return;
+    const shown = clip(label, 160) || target;
+    const link = normName(shown) === normName(target) && shown === target ? `[[${prefix}${target}]]` : `[[${prefix}${target}|${shown}]]`;
+    text = text.split(raw).join(link);
+  };
+  for (const d of links.slice(0, 60)) {
+    if (!d || d.action === "skip") continue;
+    if (d.kind === "codex") {
+      const entries = (db.codex ??= []);
+      const state: CodexState = isCodexState(d.state) ? d.state : "known";
+      const learned = clip(d.learned, 1000);
+      if (d.action === "link") {
+        const e = entries.find((x) => x.id === d.entryId && x.groupId === groupId);
+        if (!e) continue;
+        if (RANK[state] > RANK[e.state]) {
+          e.state = state;
+          e.sessionId = sessionId;
+          told.push(e.name);
+        }
+        if (learned && e.state === "known" && !e.learned.some((x) => x.sessionId === sessionId && x.text === learned)) e.learned.push({ id: randomUUID(), sessionId, text: learned });
+        e.updatedAt = now;
+        rewrite(d.raw, e.name, d.label);
+      } else if (d.action === "create") {
+        const name = clip(d.name, 120);
+        if (!name) continue;
+        const family: CodexFamily = isCodexFamily(d.family) ? d.family : "personnages";
+        const existing = entries.find((x) => x.groupId === groupId && normName(x.name) === normName(name));
+        if (existing) {
+          rewrite(d.raw, existing.name, d.label);
+          continue;
+        }
+        const islandId = d.islandId && (db.islands ?? []).some((i) => i.id === d.islandId && i.groupId === groupId) ? d.islandId : null;
+        entries.push({
+          id: randomUUID(),
+          groupId,
+          family,
+          kind: CODEX_FAMILIES.find((f) => f.id === family)?.kind ?? "",
+          name,
+          rumor: "",
+          body: "",
+          secret: "",
+          state,
+          sessionId: state === "hidden" ? null : sessionId,
+          learned: learned && state === "known" ? [{ id: randomUUID(), sessionId, text: learned }] : [],
+          islandId,
+          related: [],
+          questIds: [],
+          createdAt: now,
+          updatedAt: now,
+        });
+        if (state !== "hidden") told.push(name);
+        rewrite(d.raw, name, d.label);
+      }
+    } else {
+      const quests = (db.quests ??= []);
+      const event: QuestEvent = d.event === "done" || d.event === "failed" ? d.event : "start";
+      const prefix = event === "start" ? "quête: " : event === "done" ? "quête finie: " : "quête échouée: ";
+      let q = d.action === "link" ? quests.find((x) => x.id === d.questId && x.groupId === groupId) : undefined;
+      if (d.action === "create") {
+        const title = clip(d.title, 120);
+        if (!title) continue;
+        q = quests.find((x) => x.groupId === groupId && normName(x.title) === normName(title));
+        if (!q) {
+          q = { id: randomUUID(), groupId, title, description: clip(d.description, 2000), giver: clip(d.giver, 120), reward: "", visible: true, status: "todo", startSessionId: null, endSessionId: null, characters: [], createdAt: now, updatedAt: now };
+          quests.push(q);
+        }
+      }
+      if (!q) continue;
+      const was = q.status;
+      if (event === "start") {
+        if (q.status === "todo") {
+          q.status = "open";
+          q.visible = true;
+          q.startSessionId = sessionId;
+        }
+      } else {
+        q.status = event;
+        q.endSessionId = sessionId;
+        if (!q.startSessionId) q.startSessionId = sessionId;
+      }
+      q.updatedAt = now;
+      if (q.status !== was && q.visible) {
+        const line = q.status === "open" ? `Nouvelle quête : ${q.title}.` : q.status === "done" ? `Quête accomplie : ${q.title} !` : `Quête échouée : ${q.title}.`;
+        logActivity(db, { groupId, kind: "quest", text: line, href: `/outils/quetes?quete=${q.id}`, key: `quest:${q.id}` });
+      }
+      rewrite(d.raw, q.title, d.label, prefix);
+    }
+  }
+  if (told.length > 0) {
+    const line = told.length === 1 ? `Codex : nouvelle entrée, ${told[0]}.` : `Codex : ${told.length} nouvelles entrées (${told.slice(0, 3).join(", ")}${told.length > 3 ? "…" : ""}).`;
+    logActivity(db, { groupId, kind: "codex", text: line, href: "/outils/codex", key: `codex:${sessionId}` });
+  }
+  return text.slice(0, 8000);
 }
 
 export async function deleteSessionAction(id: string): Promise<ChronicleResult> {

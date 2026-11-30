@@ -3,7 +3,7 @@
 
 import { useEffect } from "react";
 
-const SELECTOR = ".card, .widget, .stat, .die-btn, .pw-poll, .pl-slot, .tool-toggle";
+const SELECTOR = ".card, .widget, .stat, .pw-poll, .pl-slot, .tool-toggle";
 
 export default function Spotlight() {
   useEffect(() => {

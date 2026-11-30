@@ -16,7 +16,7 @@ import {
   type Activity,
   type User,
 } from "./db";
-import { membersOf, visibleGroups } from "./groups";
+import { groupHasTool, membersOf, visibleGroups } from "./groups";
 import { canUseTool } from "./auth";
 import { derive, shortLabel } from "@/tools/character/rules";
 import type { CharacterState } from "@/tools/character/types";
@@ -27,6 +27,7 @@ import { SEA_COLOR } from "@/tools/carte/meta";
 import { toCp } from "@/tools/marche/meta";
 import { slotKey, slotEnd } from "@/tools/planning/types";
 import { tableToday } from "@/tools/planning/summary";
+import { plainSummary } from "@/tools/chronicle/links";
 
 export type Isle = { id: string; name: string; color: string };
 export type DashSession = {
@@ -156,12 +157,14 @@ export async function getPlayerDashboard(user: User, wantedGroupId?: string): Pr
   ]);
   const groups = visibleGroups(user, allGroups);
   const g = groups.find((x) => x.id === wantedGroupId) ?? groups[0];
+  // Un outil coupé par le MJ pour le groupe affiché disparaît aussi de son tableau de bord.
+  const has = (id: string) => canUseTool(user, id) && (!g || groupHasTool(g, id));
   const tools = {
-    map: canUseTool(user, "carte"),
-    market: canUseTool(user, "marche"),
-    chronicle: canUseTool(user, "chronique"),
-    quests: canUseTool(user, "quetes"),
-    planning: canUseTool(user, "planning"),
+    map: has("carte"),
+    market: has("marche"),
+    chronicle: has("chronique"),
+    quests: has("quetes"),
+    planning: has("planning"),
   };
   const empty: PlayerDashboard = { portCloses: null, missing: [], groups: [], group: null, harbor: null, nextIsland: null, route: [], story: null, arc: null, episodes: [], quests: [], sessions: [], character: null, shops: [], crew: [], activity: [], checklist: [], tools };
   if (!g) return empty;
@@ -181,7 +184,7 @@ export async function getPlayerDashboard(user: User, wantedGroupId?: string): Pr
     .sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt));
   const last = published.at(-1);
   const lastIsland = last?.islandId ? byId.get(last.islandId) : undefined;
-  const story = last ? { number: published.length, title: sameAsNumber(last.title, published.length) ? "" : last.title, date: last.date, summary: last.summary, island: lastIsland ? isle(lastIsland) : null } : null;
+  const story = last ? { number: published.length, title: sameAsNumber(last.title, published.length) ? "" : last.title, date: last.date, summary: plainSummary(last.summary), island: lastIsland ? isle(lastIsland) : null } : null;
   // Arc en cours : la rangée d'épisodes ne montre que ses séances. Sans arc en cours, les dernières séances.
   const launched = arcs.filter((a) => a.groupId === g.id && a.status !== "planned").sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const openArc = launched.find((a) => a.status === "open");
@@ -189,7 +192,7 @@ export async function getPlayerDashboard(user: User, wantedGroupId?: string): Pr
   const episodes = (openArc ? published.filter((s) => s.arcId === openArc.id) : published).slice(-8).map((s) => {
     const n = published.indexOf(s) + 1;
     const isl = s.islandId ? byId.get(s.islandId) : undefined;
-    return { number: n, title: sameAsNumber(s.title, n) ? "" : s.title, date: s.date, summary: s.summary, island: isl ? isle(isl) : null };
+    return { number: n, title: sameAsNumber(s.title, n) ? "" : s.title, date: s.date, summary: plainSummary(s.summary), island: isl ? isle(isl) : null };
   });
   const openQuests = quests.filter((q) => q.groupId === g.id && q.visible && q.status === "open").map((q) => ({ id: q.id, title: q.title, giver: q.giver }));
 
@@ -264,7 +267,7 @@ export async function getPlayerDashboard(user: User, wantedGroupId?: string): Pr
       purseCp: toCp(state.coins),
       ...bagOf(state.equipment),
     };
-    if (d.spell && d.spell.prepared > 0) {
+    if (d.spell && d.spell.prepared > 0 && has("grimoire")) {
       const prepared = (state.grimoire ?? []).filter((id) => (getSpell(id)?.level ?? 0) > 0).length;
       spellsTodo = {
         id: "sorts",
@@ -313,6 +316,8 @@ export async function getPlayerDashboard(user: User, wantedGroupId?: string): Pr
   // Ma propre présence est déjà dans le bandeau : on ne la répète pas dans l'activité.
   const activity = (await getActivity(g.id, 10))
     .filter((a) => !(a.kind === "presence" && a.actorId === user.id))
+    // Pas de ligne qui mène à un outil coupé pour ce groupe.
+    .filter((a) => !a.href || !/^\/outils\/([a-z-]+)/.test(a.href) || has(a.href.match(/^\/outils\/([a-z-]+)/)![1]))
     .slice(0, 8)
     .map((a) => ({
     id: a.id,

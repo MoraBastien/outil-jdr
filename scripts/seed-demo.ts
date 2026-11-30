@@ -37,7 +37,7 @@ const P = {
 };
 const GA = uid(), GB = uid();
 const user = (p: { id: string; name: string; code: string }, groups: string[], weekly?: any) => ({
-  id: p.id, name: p.name, code: p.code, role: "player", kind: "player", tools: ["des"], groupIds: groups,
+  id: p.id, name: p.name, code: p.code, role: "player", kind: "player", tools: [], groupIds: groups,
   ...(weekly ? { weekly } : {}), profile: { fields: [], notes: "" },
 });
 const users = [

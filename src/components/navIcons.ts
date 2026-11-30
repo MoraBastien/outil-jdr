@@ -13,7 +13,6 @@ export const NAV_ICONS: Record<string, string> = {
   grimoire: "M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z",
   "aide-memoire": "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM15.5 8.5l-2 5-5 2 2-5z",
   cimetiere: "M7 21V10a5 5 0 0 1 10 0v11M5 21h14M12 10v5M10 12h4",
-  des: "M4 4h16v16H4zM9 9h.01M15 15h.01M15 9h.01M9 15h.01M12 12h.01",
   coffre: "M3 10h18v10H3zM3 10l2-5h14l2 5M12 13v3",
   admin: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19 12h2M3 12h2M12 3v2M12 19v2M17 7l1.5-1.5M5.5 18.5L7 17M17 17l1.5 1.5M5.5 5.5L7 7",
   menu: "M4 7h16M4 12h16M4 17h16",

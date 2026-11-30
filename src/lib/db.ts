@@ -34,6 +34,8 @@ export type User = {
   groupIds?: string[];
   /** MJ seulement, jamais enregistré : groupe choisi dans le sélecteur du haut (cookie, posé par getCurrentUser). */
   focusGroupId?: string | null;
+  /** Joueur seulement, jamais enregistré : outils coupés par le MJ dans tous ses groupes (posé par getCurrentUser). */
+  offTools?: string[];
   /**
    * Disponibilités habituelles, par jour de la semaine (index 0 = dimanche, comme Date.getDay()).
    * Servent à pré-remplir les réponses aux sondages du planning. `null` = pas d'habitude.
@@ -280,6 +282,8 @@ export type Group = {
   itinerary?: ItineraryStep[];
   mapImage?: string | null;
   shipName?: string | null;
+  /** Outils optionnels coupés par le MJ pour ce groupe (voir OPTIONAL_TOOL_IDS). Absent : tous actifs. */
+  disabledTools?: string[];
 };
 
 /**
