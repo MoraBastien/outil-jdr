@@ -23,24 +23,28 @@ import {
 import type { DetectedEvent } from "./events";
 import QuestSummary from "../quests/QuestSummary";
 import { MAX_MOMENTS, MOMENT_KINDS, momentKind } from "./meta";
+
+/** Types de moments qui proposent une entrée du Codex (voir MOMENT_CODEX dans actions.ts). */
+const CODEX_MOMENTS = ["npc", "place", "loot", "boss", "twist"];
 import { normName, parseLinks, summaryParts } from "./links";
 import LinkReview from "./LinkReview";
 import { wrapSelection } from "text-field-edit";
 
 /**
- * Résumé : sélectionner un nom puis taper « [ » l'entoure de [[ ]] (au lieu de remplacer la sélection).
+ * Résumé et moments : sélectionner un nom puis taper « [ » l’entoure de [[ ]] (au lieu de remplacer la sélection).
  * Les espaces autour de la sélection restent dehors ; Ctrl/Cmd+Z annule comme une frappe normale (text-field-edit).
  * Pas de touche modificatrice testée : sur un clavier AZERTY, « [ » se tape avec Alt ou AltGr.
  */
-function wrapOnBracket(e: React.KeyboardEvent<HTMLTextAreaElement>) {
+function wrapOnBracket(e: React.KeyboardEvent<HTMLTextAreaElement | HTMLInputElement>) {
   if (e.key !== "[" || e.metaKey) return;
   const el = e.currentTarget;
   const v = el.value;
   let a = el.selectionStart;
   let b = el.selectionEnd;
+  // Rien de sélectionné, ou plusieurs lignes (un lien tient sur une ligne) : la touche garde son effet normal.
+  if (a === null || b === null) return;
   while (a < b && /\s/.test(v[a])) a++;
   while (b > a && /\s/.test(v[b - 1])) b--;
-  // Rien de sélectionné, ou plusieurs lignes (un lien tient sur une ligne) : la touche garde son effet normal.
   if (a === b || v.slice(a, b).includes("\n")) return;
   e.preventDefault();
   el.setSelectionRange(a, b);
@@ -320,7 +324,9 @@ function SessionCard({
                     {k.icon}
                   </span>
                   <span className="stack-xs">
-                    <span>{m.text}</span>
+                    <span>
+                      <SummaryText text={m.text} group={group} isAdmin={isAdmin} onQuest={onQuest} />
+                    </span>
                     {m.characters.length > 0 && <span className="muted small">{m.characters.map((c) => c.name).join(", ")}</span>}
                   </span>
                 </li>
@@ -639,6 +645,11 @@ function SessionEditor({
   const [checking, setChecking] = useState(false);
   const [reviewError, setReviewError] = useState<string | null>(null);
   const links = parseLinks(summary);
+  // Moments non vides (dans l'ordre enregistré) : leurs liens, ou l'entrée qu'ils proposent (rencontre, lieu, objet…).
+  const filledMoments = rows.filter((r) => r.text.trim()).map((r) => ({ kind: r.kind, text: r.text }));
+  const momentLinks = filledMoments.reduce((n, m) => n + parseLinks(m.text).length, 0);
+  const momentSuggests = filledMoments.some((m) => CODEX_MOMENTS.includes(m.kind) || parseLinks(m.text).length > 0);
+  const needsReview = links.length > 0 || momentSuggests;
   const used = new Set(rows.map((r) => r.source).filter(Boolean));
   const pending = group.pending.filter((e) => !used.has(e.source));
 
@@ -657,11 +668,17 @@ function SessionEditor({
       onSubmit={async (e) => {
         e.preventDefault();
         // Publication avec des liens : d'abord le récapitulatif. Un brouillon ne crée rien.
-        if (!draft && links.length > 0 && !review) {
+        if (!draft && needsReview && !review) {
           setChecking(true);
           setReviewError(null);
           try {
-            setReview(await previewLinksAction(group.id, session?.id ?? null, summary));
+            const proposals = await previewLinksAction(group.id, session?.id ?? null, summary, filledMoments);
+            // Rien à proposer (ex. un moment « Rencontre » déjà lié) : on publie directement.
+            if (proposals.length === 0) {
+              onSave(input());
+              return;
+            }
+            setReview(proposals);
           } catch {
             setReviewError("Impossible de préparer le récapitulatif. Réessaie.");
           } finally {
@@ -762,6 +779,10 @@ function SessionEditor({
 
       <div className="stack">
         <span className="label">Moments marquants</span>
+        <span className="muted small">
+          Une rencontre, un lieu découvert ou un objet rare proposera son entrée dans le Codex à la publication (un boss ou un rebondissement aussi, à cocher).
+          {momentLinks > 0 && ` ${momentLinks} lien${momentLinks > 1 ? "s" : ""} entre crochets dans les moments.`}
+        </span>
         {rows.length === 0 && <p className="muted small">Aucun pour l&apos;instant. Choisis un type ci-dessous pour en ajouter un.</p>}
         {rows.map((r) => (
           <div key={r.key} className="chr-row">
@@ -775,7 +796,11 @@ function SessionEditor({
             <input
               className="input chr-grow"
               value={r.text}
-              onChange={(e) => update(r.key, { text: e.target.value })}
+              onChange={(e) => {
+                update(r.key, { text: e.target.value });
+                setReview(null);
+              }}
+              onKeyDown={wrapOnBracket}
               maxLength={300}
               placeholder={PLACEHOLDERS[r.kind] ?? "Ce qui s'est passé"}
               aria-label="Description du moment"
@@ -837,7 +862,7 @@ function SessionEditor({
       ) : (
         <div className="pl-actions">
           <button className="btn" disabled={busy || checking}>
-            {checking ? "Préparation…" : draft ? "Enregistrer le brouillon" : links.length > 0 ? `${publishLabel}…` : publishLabel}
+            {checking ? "Préparation…" : draft ? "Enregistrer le brouillon" : needsReview ? `${publishLabel}…` : publishLabel}
           </button>
           <button type="button" className="btn btn-ghost" onClick={onCancel}>
             Annuler

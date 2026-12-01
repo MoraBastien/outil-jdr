@@ -233,7 +233,7 @@ export type Quest = {
  * `secret` : notes du MJ, jamais envoyées aux joueurs.
  */
 export type CodexState = "hidden" | "heard" | "known";
-export type CodexFamily = "peuples" | "personnages" | "factions" | "lieux";
+export type CodexFamily = "peuples" | "personnages" | "factions" | "lieux" | "objets";
 export type CodexEntry = {
   id: string;
   groupId: string;

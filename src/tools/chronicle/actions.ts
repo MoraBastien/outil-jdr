@@ -10,7 +10,7 @@ import type { CharacterState } from "@/tools/character/types";
 import type { QuestSummaryData } from "@/tools/quests/QuestSummary";
 import { detectedEvents, type DetectedEvent } from "./events";
 import { CHRONICLE_TOOL_ID, MAX_MOMENTS, isMomentKind } from "./meta";
-import { looksLike, normName, parseLinks, type QuestEvent, type SummaryLink } from "./links";
+import { looksLike, normName, parseLinks, plainSummary, type QuestEvent, type SummaryLink } from "./links";
 import { CODEX_FAMILIES, isCodexFamily, isCodexState } from "@/tools/codex/meta";
 
 export type MomentView = ChronicleMoment & { mine: boolean };
@@ -62,24 +62,32 @@ export type CodexLinkTarget = { id: string; name: string };
 export type LinkProposal = SummaryLink & {
   key: string;
   /** Codex : l'entrée de même nom, et si elle a déjà appris quelque chose à cette séance. */
-  entry: { id: string; name: string; family: CodexFamily; state: CodexState; linkedHere: boolean } | null;
+  entry: { id: string; name: string; family: CodexFamily; state: CodexState; linkedHere: boolean; rumor: string; body: string; secret: string } | null;
   /** Codex : entrées au nom proche (« Halvar » / « Maître Halvar »). */
   similar: { id: string; name: string; family: CodexFamily; state: CodexState }[];
-  /** Codex, nouvelle entrée : famille devinée d'après le nom, et l'île de même nom. */
-  guess: { family: CodexFamily; islandId: string | null };
+  /** Codex, nouvelle entrée : famille et précision devinées (nom ou type de moment), l'île de même nom, début de description. */
+  guess: { family: CodexFamily; islandId: string | null; kindLabel: string; body: string };
+  /** Lien trouvé dans un moment marquant (index parmi les moments non vides), ou proposé à partir de ce moment. */
+  moment: { index: number; kind: string } | null;
+  /** Coché d'office dans le récapitulatif (faux : suggestion à cocher, comme un combat de boss). */
+  suggested: boolean;
   /** Quête : celle de même titre (ou de titre proche), et si cette séance l'a déjà lancée ou close. */
-  quest: { id: string; title: string; status: "todo" | "open" | "done" | "failed"; visible: boolean; linkedHere: boolean } | null;
+  quest: { id: string; title: string; status: "todo" | "open" | "done" | "failed"; visible: boolean; linkedHere: boolean; description: string; reward: string; giver: string } | null;
   similarQuests: { id: string; title: string }[];
 };
 
 /** Choix du MJ pour un lien, appliqué à la publication. */
+/** Détails saisis dans le récapitulatif (« ＋ Détails ») : absents, l'entrée ou la quête garde les siens. */
+export type CodexDetails = { rumor?: string; body?: string; secret?: string };
+export type QuestDetails = { description?: string; reward?: string; giver?: string };
+/** `moment` : entrée proposée à partir d'un moment sans crochets (son nom y devient un lien). */
 export type LinkDecision =
   | { raw: string; label: string; kind: "codex"; action: "skip" }
-  | { raw: string; label: string; kind: "codex"; action: "link"; entryId: string; state: CodexState; learned: string }
-  | { raw: string; label: string; kind: "codex"; action: "create"; name: string; family: CodexFamily; state: CodexState; learned: string; islandId: string | null }
+  | ({ raw: string; label: string; moment?: number; kind: "codex"; action: "link"; entryId: string; state: CodexState; learned: string } & CodexDetails)
+  | ({ raw: string; label: string; moment?: number; kind: "codex"; action: "create"; name: string; family: CodexFamily; state: CodexState; learned: string; islandId: string | null; kindLabel?: string } & CodexDetails)
   | { raw: string; label: string; kind: "quest"; action: "skip" }
-  | { raw: string; label: string; kind: "quest"; action: "link"; questId: string; event: QuestEvent }
-  | { raw: string; label: string; kind: "quest"; action: "create"; title: string; event: QuestEvent; giver: string; description: string };
+  | ({ raw: string; label: string; kind: "quest"; action: "link"; questId: string; event: QuestEvent } & QuestDetails)
+  | ({ raw: string; label: string; kind: "quest"; action: "create"; title: string; event: QuestEvent; giver: string; description: string } & QuestDetails);
 export type ChronicleResult = { ok: true; view: ChronicleView } | { ok: false; error: string };
 
 export type SessionInput = {
@@ -235,7 +243,7 @@ export async function saveSessionAction(input: SessionInput): Promise<ChronicleR
     const groupChars = (db.characters ?? []).filter((c) => c.groupId === groupId);
     const moments: ChronicleMoment[] = [];
     for (const m of raw) {
-      const text = String(m?.text ?? "").trim().slice(0, 300);
+      const text = String(m?.text ?? "").trim().slice(0, 400); // 300 à la saisie, plus les crochets ajoutés à la publication
       if (!text) continue; // ligne laissée vide : ignorée
       const ids = Array.isArray(m?.characterIds) ? m.characterIds.map(String) : [];
       const kind = isMomentKind(String(m?.kind)) ? String(m.kind) : "other";
@@ -270,8 +278,7 @@ export async function saveSessionAction(input: SessionInput): Promise<ChronicleR
     }
     // Récapitulatif des liens [[…]] : entrées du Codex et quêtes créées, complétées ou closes à cette séance.
     if (!draft && Array.isArray(input.links) && input.links.length) {
-      const s = list.find((x) => x.id === id)!;
-      s.summary = applyLinks(db, groupId, id, s.summary, input.links, now);
+      applyLinks(db, groupId, id, list.find((x) => x.id === id)!, input.links, now);
     }
     // Une escale racontée : l'île devient « visitée ».
     const island = islandId ? (db.islands ?? []).find((i) => i.id === islandId) : undefined;
@@ -292,27 +299,67 @@ function guessFamily(name: string): CodexFamily {
   return "personnages";
 }
 
-/** Prépare le récapitulatif des liens [[…]] d'un résumé, avant publication (MJ). */
-export async function previewLinksAction(groupId: string, sessionId: string | null, summary: string): Promise<LinkProposal[]> {
+/** Moments marquants qui donnent une entrée du Codex : famille, précision, et si l'entrée est cochée d'office. */
+const MOMENT_CODEX: Record<string, { family: CodexFamily; kindLabel: string; on: boolean }> = {
+  npc: { family: "personnages", kindLabel: "", on: true },
+  place: { family: "lieux", kindLabel: "", on: true },
+  loot: { family: "objets", kindLabel: "", on: true },
+  boss: { family: "personnages", kindLabel: "Créature", on: false },
+  twist: { family: "lieux", kindLabel: "Mystère", on: false },
+};
+/** Nom deviné dans le texte d'un moment : ce qui précède la première virgule ou le premier tiret ; le reste commence la description. */
+function nameFromMoment(kind: string, text: string): { name: string; body: string } {
+  let s = plainSummary(text).trim();
+  if (kind === "boss") s = s.replace(/^(victoire|combat|duel|affrontement|d[ée]faite|lutte)\s+(contre|face [àa]|sur)\s+/i, "");
+  if (kind === "loot") s = s.replace(/^(trouv[ée]e?s?|d[ée]couverte?s?( de)?|r[ée]cup[ée]r[ée]e?s?|obtenue?s?)\s+/i, "");
+  if (kind === "twist") return { name: s.replace(/[.!]+$/, "").slice(0, 80), body: "" };
+  const cut = s.search(/\s*(,|;|:|—|–|\s-\s|\()/);
+  const name = (cut > 0 ? s.slice(0, cut) : s).replace(/[.!]+$/, "").trim().slice(0, 80);
+  const rest = cut > 0 ? s.slice(cut).replace(/^[\s,;:—–\-(]+/, "").replace(/\)$/, "").trim() : "";
+  return { name, body: rest ? rest.charAt(0).toUpperCase() + rest.slice(1) : "" };
+}
+
+/** Prépare le récapitulatif avant publication (MJ) : liens [[…]] du résumé et des moments, et entrées proposées par les moments. */
+export async function previewLinksAction(groupId: string, sessionId: string | null, summary: string, moments: { kind: string; text: string }[] = []): Promise<LinkProposal[]> {
   const user = await requireToolUser();
   if (user.role !== "admin") return [];
   const [codex, quests, islands] = await Promise.all([getCodex(), getQuests(), getIslands()]);
   const entries = codex.filter((e) => e.groupId === groupId);
   const groupQuests = quests.filter((q) => q.groupId === groupId);
   const groupIslands = islands.filter((i) => i.groupId === groupId);
-  return parseLinks(String(summary ?? "").slice(0, 8000)).map((l) => {
+  // Les liens à examiner : ceux du résumé, puis ceux de chaque moment ; un moment sans crochets propose son entrée.
+  type Found = { l: SummaryLink; moment: { index: number; kind: string } | null; suggested: boolean; family?: CodexFamily; kindLabel: string; body: string };
+  const found: Found[] = parseLinks(String(summary ?? "").slice(0, 8000)).map((l) => ({ l, moment: null, suggested: true, kindLabel: "", body: "" }));
+  (Array.isArray(moments) ? moments : []).slice(0, MAX_MOMENTS).forEach((m, index) => {
+    const text = String(m?.text ?? "").slice(0, 400);
+    const kind = String(m?.kind ?? "");
+    const auto = MOMENT_CODEX[kind];
+    const plain = plainSummary(text).trim();
+    const inner = parseLinks(text);
+    for (const l of inner) found.push({ l: { ...l, sentence: plain }, moment: { index, kind }, suggested: true, family: l.kind === "codex" ? auto?.family : undefined, kindLabel: auto?.kindLabel ?? "", body: "" });
+    if (!inner.length && auto && plain) {
+      const { name, body } = nameFromMoment(kind, text);
+      if (name) found.push({ l: { raw: "", kind: "codex", target: name, label: name, event: null, sentence: plain }, moment: { index, kind }, suggested: auto.on, family: auto.family, kindLabel: auto.kindLabel, body });
+    }
+  });
+  const seen = new Set<string>();
+  return found.flatMap(({ l, moment, suggested, family, kindLabel, body }) => {
     const key = `${l.kind}:${normName(l.target)}:${l.event ?? ""}`;
+    if (seen.has(key)) return [];
+    seen.add(key);
     const exact = l.kind === "codex" ? entries.find((e) => normName(e.name) === normName(l.target)) : undefined;
     const isle = groupIslands.find((i) => normName(i.name) === normName(l.target));
     const q = l.kind === "quest" ? (groupQuests.find((x) => normName(x.title) === normName(l.target)) ?? null) : null;
-    return {
+    return [{
       ...l,
       key,
+      moment,
+      suggested,
       entry: exact
-        ? { id: exact.id, name: exact.name, family: exact.family, state: exact.state, linkedHere: Boolean(sessionId) && (exact.learned.some((x) => x.sessionId === sessionId) || exact.sessionId === sessionId) }
+        ? { id: exact.id, name: exact.name, family: exact.family, state: exact.state, linkedHere: Boolean(sessionId) && (exact.learned.some((x) => x.sessionId === sessionId) || exact.sessionId === sessionId), rumor: exact.rumor, body: exact.body, secret: exact.secret }
         : null,
       similar: l.kind === "codex" && !exact ? entries.filter((e) => looksLike(e.name, l.target)).slice(0, 3).map((e) => ({ id: e.id, name: e.name, family: e.family, state: e.state })) : [],
-      guess: { family: isle ? "lieux" : guessFamily(l.target), islandId: isle?.id ?? null },
+      guess: { family: isle ? "lieux" : (family ?? guessFamily(l.target)), islandId: isle?.id ?? null, kindLabel: isle ? "" : kindLabel, body },
       quest: q
         ? {
             id: q.id,
@@ -320,27 +367,50 @@ export async function previewLinksAction(groupId: string, sessionId: string | nu
             status: q.status,
             visible: q.visible,
             linkedHere: Boolean(sessionId) && (l.event === "start" ? q.startSessionId === sessionId && q.status !== "todo" : q.endSessionId === sessionId && q.status === l.event),
+            description: q.description,
+            reward: q.reward,
+            giver: q.giver,
           }
         : null,
       similarQuests: l.kind === "quest" && !q ? groupQuests.filter((x) => looksLike(x.title, l.target)).slice(0, 3).map((x) => ({ id: x.id, title: x.title })) : [],
-    };
+    }];
   });
 }
 
 const RANK: Record<CodexState, number> = { hidden: 0, heard: 1, known: 2 };
+/** Entrée existante : remplace les textes saisis dans le récapitulatif (pré-remplis avec les actuels). */
+function setCodexDetails(e: { rumor: string; body: string; secret: string }, d: CodexDetails) {
+  if (d.rumor !== undefined) e.rumor = clip(d.rumor, 1000);
+  if (d.body !== undefined) e.body = clip(d.body, 8000);
+  if (d.secret !== undefined) e.secret = clip(d.secret, 4000);
+}
 const clip = (s: unknown, n: number) => String(s ?? "").trim().slice(0, n);
 
-/** Applique les choix du récapitulatif ; renvoie le résumé, liens réécrits vers le nom exact (« [[Maître Halvar|Halvar]] »). */
-function applyLinks(db: Db, groupId: string, sessionId: string, summary: string, links: LinkDecision[], now: string): string {
+/**
+ * Applique les choix du récapitulatif à la séance : liens réécrits vers le nom exact (« [[Maître Halvar|Halvar]] »),
+ * dans le résumé comme dans les moments ; le nom d'un moment sans crochets devient un lien.
+ */
+function applyLinks(db: Db, groupId: string, sessionId: string, session: { summary: string; moments: ChronicleMoment[] }, links: LinkDecision[], now: string): void {
   const told: string[] = [];
-  let text = summary;
-  const rewrite = (raw: string, target: string, label: string, prefix = "") => {
-    if (!raw || !text.includes(raw)) return;
+  const linkText = (target: string, label: string, prefix: string) => {
     const shown = clip(label, 160) || target;
-    const link = normName(shown) === normName(target) && shown === target ? `[[${prefix}${target}]]` : `[[${prefix}${target}|${shown}]]`;
-    text = text.split(raw).join(link);
+    return shown === target ? `[[${prefix}${target}]]` : `[[${prefix}${target}|${shown}]]`;
   };
-  for (const d of links.slice(0, 60)) {
+  const rewrite = (raw: string, target: string, label: string, prefix = "", moment?: number) => {
+    if (raw) {
+      const link = linkText(target, label, prefix);
+      session.summary = session.summary.split(raw).join(link);
+      for (const m of session.moments) m.text = m.text.split(raw).join(link);
+      return;
+    }
+    // Moment sans crochets : la première occurrence du nom (hors liens existants) devient le lien.
+    const m = moment !== undefined ? session.moments[moment] : undefined;
+    if (!m || !label) return;
+    const at = m.text.indexOf(label);
+    if (at < 0 || m.text.lastIndexOf("[[", at) > m.text.lastIndexOf("]]", at)) return;
+    m.text = m.text.slice(0, at) + linkText(target, label, prefix) + m.text.slice(at + label.length);
+  };
+  for (const d of links.slice(0, 80)) {
     if (!d || d.action === "skip") continue;
     if (d.kind === "codex") {
       const entries = (db.codex ??= []);
@@ -355,15 +425,16 @@ function applyLinks(db: Db, groupId: string, sessionId: string, summary: string,
           told.push(e.name);
         }
         if (learned && e.state === "known" && !e.learned.some((x) => x.sessionId === sessionId && x.text === learned)) e.learned.push({ id: randomUUID(), sessionId, text: learned });
+        setCodexDetails(e, d);
         e.updatedAt = now;
-        rewrite(d.raw, e.name, d.label);
+        rewrite(d.raw, e.name, d.label, "", d.moment);
       } else if (d.action === "create") {
         const name = clip(d.name, 120);
         if (!name) continue;
         const family: CodexFamily = isCodexFamily(d.family) ? d.family : "personnages";
         const existing = entries.find((x) => x.groupId === groupId && normName(x.name) === normName(name));
         if (existing) {
-          rewrite(d.raw, existing.name, d.label);
+          rewrite(d.raw, existing.name, d.label, "", d.moment);
           continue;
         }
         const islandId = d.islandId && (db.islands ?? []).some((i) => i.id === d.islandId && i.groupId === groupId) ? d.islandId : null;
@@ -371,11 +442,11 @@ function applyLinks(db: Db, groupId: string, sessionId: string, summary: string,
           id: randomUUID(),
           groupId,
           family,
-          kind: CODEX_FAMILIES.find((f) => f.id === family)?.kind ?? "",
+          kind: clip(d.kindLabel, 60) || (CODEX_FAMILIES.find((f) => f.id === family)?.kind ?? ""),
           name,
-          rumor: "",
-          body: "",
-          secret: "",
+          rumor: clip(d.rumor, 1000),
+          body: clip(d.body, 8000),
+          secret: clip(d.secret, 4000),
           state,
           sessionId: state === "hidden" ? null : sessionId,
           learned: learned && state === "known" ? [{ id: randomUUID(), sessionId, text: learned }] : [],
@@ -386,7 +457,7 @@ function applyLinks(db: Db, groupId: string, sessionId: string, summary: string,
           updatedAt: now,
         });
         if (state !== "hidden") told.push(name);
-        rewrite(d.raw, name, d.label);
+        rewrite(d.raw, name, d.label, "", d.moment);
       }
     } else {
       const quests = (db.quests ??= []);
@@ -398,7 +469,7 @@ function applyLinks(db: Db, groupId: string, sessionId: string, summary: string,
         if (!title) continue;
         q = quests.find((x) => x.groupId === groupId && normName(x.title) === normName(title));
         if (!q) {
-          q = { id: randomUUID(), groupId, title, description: clip(d.description, 2000), giver: clip(d.giver, 120), reward: "", visible: true, status: "todo", startSessionId: null, endSessionId: null, characters: [], createdAt: now, updatedAt: now };
+          q = { id: randomUUID(), groupId, title, description: clip(d.description, 6000), giver: clip(d.giver, 140), reward: clip(d.reward, 300), visible: true, status: "todo", startSessionId: null, endSessionId: null, characters: [], createdAt: now, updatedAt: now };
           quests.push(q);
         }
       }
@@ -415,6 +486,11 @@ function applyLinks(db: Db, groupId: string, sessionId: string, summary: string,
         q.endSessionId = sessionId;
         if (!q.startSessionId) q.startSessionId = sessionId;
       }
+      if (d.action === "link") {
+        if (d.description !== undefined) q.description = clip(d.description, 6000);
+        if (d.reward !== undefined) q.reward = clip(d.reward, 300);
+        if (d.giver !== undefined) q.giver = clip(d.giver, 140);
+      }
       q.updatedAt = now;
       if (q.status !== was && q.visible) {
         const line = q.status === "open" ? `Nouvelle quête : ${q.title}.` : q.status === "done" ? `Quête accomplie : ${q.title} !` : `Quête échouée : ${q.title}.`;
@@ -427,7 +503,8 @@ function applyLinks(db: Db, groupId: string, sessionId: string, summary: string,
     const line = told.length === 1 ? `Codex : nouvelle entrée, ${told[0]}.` : `Codex : ${told.length} nouvelles entrées (${told.slice(0, 3).join(", ")}${told.length > 3 ? "…" : ""}).`;
     logActivity(db, { groupId, kind: "codex", text: line, href: "/outils/codex", key: `codex:${sessionId}` });
   }
-  return text.slice(0, 8000);
+  session.summary = session.summary.slice(0, 8000);
+  for (const m of session.moments) m.text = m.text.slice(0, 400);
 }
 
 export async function deleteSessionAction(id: string): Promise<ChronicleResult> {

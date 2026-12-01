@@ -273,8 +273,8 @@ export default function PlayerDashboard({ data, greeting, name }: { data: Data; 
                       {c.name}
                       {c.me && <span className="sv-quiet"> (toi)</span>}
                     </strong>
+                    {!c.me && <span>{c.player}</span>}
                     <span className="sv-mate-meta">
-                      {!c.me && <span>{c.player}</span>}
                       {c.label.split(" · ").map((part) => (
                         <span key={part}>{part}</span>
                       ))}

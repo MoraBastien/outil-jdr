@@ -8,6 +8,7 @@ export const CODEX_FAMILIES: { id: CodexFamily; label: string; kind: string }[] 
   { id: "personnages", label: "Personnages", kind: "Personnage" },
   { id: "factions", label: "Factions", kind: "Faction" },
   { id: "lieux", label: "Lieux et mystères", kind: "Lieu" },
+  { id: "objets", label: "Objets et reliques", kind: "Objet" },
 ];
 export const isCodexFamily = (v: unknown): v is CodexFamily => CODEX_FAMILIES.some((f) => f.id === v);
 

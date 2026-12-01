@@ -1551,6 +1551,14 @@ button.chr-link { padding: 0; border: 0; background: none; font: inherit; cursor
 .chr-review-fields .field { min-width: 160px; }
 .chr-review-fields .chr-grow { flex: 1 1 260px; }
 .chr-review-similar { margin: 0; color: var(--warn); }
+.chr-review-more { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 10px 0 8px; border-radius: 8px; border: 1px dashed var(--border-strong); background: transparent; color: var(--text); font: inherit; font-size: 0.86rem; cursor: pointer; transition: border-color 0.15s, background-color 0.15s; }
+.chr-review-more:hover { border-color: var(--accent); background: var(--accent-soft); }
+.chr-review-more[aria-expanded="true"] { border-style: solid; }
+.chr-review-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.chr-review-details { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: var(--radius-sm); background: var(--surface-2); }
+.chr-review-details .label .muted { font-weight: 400; }
+.chr-review-filled { color: var(--ok); }
+.chr-review-origin { color: var(--accent-strong); }
 .chr-review-similar .link-btn { font-weight: 600; }
 .chr-moments { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; }
 .chr-moment { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--surface-2); border: 1px solid var(--border); line-height: 1.4; }
@@ -2561,11 +2569,12 @@ html:not([data-astral]) .tabbar { background: color-mix(in srgb, #0e1117 95%, tr
 
 /* L'équipage en portraits. */
 .sv-crew { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(168px, 1fr)); gap: 10px; }
+.sv-crew > li { min-width: 0; }
 .sv-mate { display: flex; align-items: flex-start; gap: 10px; padding: 12px; border-radius: 14px; background: var(--sv-surface); box-shadow: inset 0 0 0 1px var(--sv-line); }
 .sv-mate.me { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sv-amber) 50%, transparent); }
 .sv-avatar { display: grid; place-items: center; flex: 0 0 auto; width: 38px; height: 38px; border-radius: 12px; font: 800 1.05rem var(--sv-font); color: var(--sv-text); background: var(--sv-raised); }
 .sv-mate.me .sv-avatar { color: var(--sv-amber-ink); background: var(--sv-amber); }
-.sv-mate-id { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.sv-mate-id { display: flex; flex: 1 1 auto; flex-direction: column; gap: 2px; min-width: 0; }
 .sv-mate-id strong { font-weight: 700; overflow-wrap: anywhere; }
 .sv-mate-id > span { font-size: 0.84rem; color: var(--sv-muted); }
 .sv-state { align-self: flex-start; margin-top: 6px; padding: 2px 9px; border-radius: 6px; font-size: 0.78rem; font-weight: 700; white-space: nowrap; }
@@ -2613,7 +2622,7 @@ html:not([data-astral]) .tabbar { background: color-mix(in srgb, #0e1117 95%, tr
 .sv-ready { display: flex; align-items: center; gap: 10px; max-width: 560px; font-size: 0.95rem; color: #d5d8de; }
 .sv-ready-mark { display: grid; place-items: center; flex: 0 0 auto; width: 28px; height: 28px; border-radius: 8px; color: var(--sv-ok); background: color-mix(in srgb, var(--sv-ok) 16%, transparent); }
 .sv-gm .sv-crew > li { display: flex; }
-.sv-gm a.sv-mate { flex: 1; color: var(--sv-text); transition: box-shadow 0.15s; }
+.sv-gm a.sv-mate { flex: 1; min-width: 0; color: var(--sv-text); transition: box-shadow 0.15s; }
 .sv-gm a.sv-mate:hover { box-shadow: inset 0 0 0 1px var(--sv-amber); }
 .sv-gm a.sv-mate:focus-visible { outline: 2px solid var(--sv-amber); outline-offset: 2px; }
 .sv-mate-stats { display: flex; gap: 12px; margin-top: 2px; font-size: 0.84rem; color: var(--sv-muted); }

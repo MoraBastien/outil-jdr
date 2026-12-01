@@ -189,7 +189,7 @@ export const TOOLS: ToolDefinition[] = [
   {
     id: CODEX_TOOL_ID, // "codex"
     name: "Codex",
-    description: "Ce que ton groupe sait de l'archipel : peuples, personnages, factions et mystères, dévoilés au fil des séances.",
+    description: "Ce que ton groupe sait de l'archipel : peuples, personnages, factions, lieux, mystères et reliques, dévoilés au fil des séances.",
     icon: "📚",
     component: CodexTool,
     preload: getCodexAction,

@@ -40,7 +40,7 @@ export default async function ChronicleWidget({ user }: { user: User }) {
             {s.moments.length > 0 && (
               <span className="chr-w-moments" aria-label={`${s.moments.length} moments marquants`}>
                 {s.moments.slice(0, 8).map((m) => (
-                  <span key={m.id} title={`${momentKind(m.kind).label} : ${m.text}`}>
+                  <span key={m.id} title={`${momentKind(m.kind).label} : ${plainSummary(m.text)}`}>
                     {momentKind(m.kind).icon}
                   </span>
                 ))}

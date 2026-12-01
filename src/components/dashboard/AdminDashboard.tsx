@@ -310,18 +310,18 @@ export default function AdminDashboard({ data, greeting }: { data: Data; greetin
                         </span>
                         <span className="sv-mate-id">
                           <strong>{s.character?.name ?? s.player}</strong>
-                          <span className="sv-mate-meta">
-                            {s.character ? (
-                              <>
-                                <span>{s.player}</span>
+                          {s.character ? (
+                            <>
+                              <span>{s.player}</span>
+                              <span className="sv-mate-meta">
                                 {s.character.label.split(" · ").map((part) => (
                                   <span key={part}>{part}</span>
                                 ))}
-                              </>
-                            ) : (
-                              <span>Pas encore de personnage</span>
-                            )}
-                          </span>
+                              </span>
+                            </>
+                          ) : (
+                            <span>Pas encore de personnage</span>
+                          )}
                           {s.character && (
                             <span className="sv-mate-stats">
                               <span>
