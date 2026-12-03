@@ -20,6 +20,59 @@ export const ISLE_COLORS = [
 ] as const;
 
 export const isIsleColor = (c: unknown): c is string => typeof c === "string" && ISLE_COLORS.some((x) => x.id === c);
+
+/** Les trois types de points de la carte. */
+export const POINT_KINDS = {
+  isle: { label: "Île", add: "Nouvelle île" },
+  town: { label: "Ville", add: "Nouvelle ville" },
+  place: { label: "Lieu", add: "Nouveau lieu" },
+} as const;
+export type PointKindId = keyof typeof POINT_KINDS;
+export const isPointKind = (v: unknown): v is PointKindId => typeof v === "string" && v in POINT_KINDS;
+/** Type d'un point : les anciennes données sans type sont des îles. */
+export const kindOf = (p: { kind?: string | null }): PointKindId => (isPointKind(p.kind) ? p.kind : "isle");
+
+/** Types de lieux (forêt, montagne…), chacun avec son pictogramme sur la carte. */
+export const PLACE_KINDS = { forest: "Forêt", mountain: "Montagne", ruin: "Ruine", other: "Autre" } as const;
+export type PlaceKindId = keyof typeof PLACE_KINDS;
+export const isPlaceKind = (v: unknown): v is PlaceKindId => typeof v === "string" && v in PLACE_KINDS;
+
+/** Moyens de voyage : en bateau, à pied, ou par téléportation (aucun trait sur la carte). */
+export const TRAVELS = {
+  sea: { label: "En bateau", short: "Bateau", how: "en bateau" },
+  foot: { label: "À pied", short: "À pied", how: "à pied" },
+  tp: { label: "Téléportation", short: "Téléport.", how: "par téléportation" },
+} as const;
+export type TravelId = keyof typeof TRAVELS;
+export const isTravelId = (v: unknown): v is TravelId => typeof v === "string" && v in TRAVELS;
+
+type PointLike = { id: string; kind?: string | null; parentId?: string | null; color: string; image?: string | null };
+
+/** L'île d'un point : lui-même pour une île, son île pour une ville ou un lieu rattaché. */
+export function isleOf<T extends PointLike>(p: T, byId: Map<string, T>): T | undefined {
+  if (kindOf(p) === "isle") return p;
+  const parent = p.parentId ? byId.get(p.parentId) : undefined;
+  return parent && kindOf(parent) === "isle" ? parent : undefined;
+}
+
+/** Couleur et illustration d'un point : celles de son île pour une ville ou un lieu (sa propre image passe avant). */
+export function lookOf<T extends PointLike>(p: T, byId: Map<string, T>): { color: string; image: string | null } {
+  const isle = isleOf(p, byId);
+  return { color: isle?.color ?? p.color, image: p.image ?? isle?.image ?? null };
+}
+
+/**
+ * Points dont les échoppes sont ouvertes quand le Navire est au point `harborId` : ce point,
+ * et s'il s'agit d'une île, les villes et lieux qu'elle contient.
+ */
+export function openShopPoints(harborId: string | null | undefined, points: PointLike[]): Set<string> {
+  if (!harborId) return new Set();
+  const harbor = points.find((p) => p.id === harborId);
+  if (!harbor) return new Set();
+  const ids = new Set([harbor.id]);
+  if (kindOf(harbor) === "isle") for (const p of points) if (p.parentId === harbor.id) ids.add(p.id);
+  return ids;
+}
 export const isleColorName = (c: string) => ISLE_COLORS.find((x) => x.id === c)?.name ?? "Mer";
 
 /** Carte provisoire de l'archipel (sans noms), en attendant la vraie carte du MJ. */
@@ -39,9 +92,9 @@ export function cleanMapImage(v: unknown): string | null {
 }
 
 export const ISLAND_STATUS = {
-  hidden: { label: "Cachée", hint: "Le MJ seul la voit." },
-  seen: { label: "Aperçue", hint: "Les joueurs voient son nom, pas encore abordée." },
-  visited: { label: "Visitée", hint: "Une escale déjà vécue." },
+  hidden: { label: "Caché", hint: "Le MJ seul le voit." },
+  seen: { label: "Aperçu", hint: "Les joueurs voient son nom, pas encore visité." },
+  visited: { label: "Visité", hint: "Une étape déjà vécue." },
 } as const;
 export type IslandStatusId = keyof typeof ISLAND_STATUS;
 export const isIslandStatus = (v: unknown): v is IslandStatusId => typeof v === "string" && v in ISLAND_STATUS;
@@ -89,8 +142,9 @@ export const REGION_COLORS = [
 ] as const;
 export const isRegionColor = (c: unknown): c is string => typeof c === "string" && REGION_COLORS.some((x) => x.id === c);
 
-/** Contour d'une région : 3 à 60 points en % (0 à 100), sous forme plate [x1, y1, x2, y2…]. */
+/** Contour d'une région : 3 à 60 points en % (0 à 100), sous forme plate [x1, y1, x2, y2…]. Vide : pas encore placée. */
 export function cleanPoints(v: unknown): number[] | null {
+  if (Array.isArray(v) && v.length === 0) return [];
   if (!Array.isArray(v) || v.length % 2 !== 0 || v.length < 6 || v.length > 120) return null;
   const out: number[] = [];
   for (const n of v) {
@@ -107,6 +161,7 @@ export const pairs = (pts: number[]) => Array.from({ length: pts.length / 2 }, (
 /** Centre d'une région (barycentre de la surface du polygone ; moyenne des points s'il est dégénéré). */
 export function centerOf(pts: number[]): { x: number; y: number } {
   const p = pairs(pts);
+  if (p.length === 0) return { x: 50, y: 50 };
   let a = 0, cx = 0, cy = 0;
   for (let i = 0; i < p.length; i++) {
     const q = p[i], r = p[(i + 1) % p.length];

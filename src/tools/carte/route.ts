@@ -1,9 +1,12 @@
-// Route du groupe (côté serveur) : les étapes posées sur la carte, chacune gagnée en mer ou à pied.
+// Route du groupe (côté serveur) : les étapes posées sur la carte, chacune gagnée en bateau, à pied ou par téléportation.
 // Anciennes données sans étapes : la route se déduit des séances de la chronique, toutes en mer.
 import type { ChronicleSession, Group, Island, Travel } from "@/lib/db";
 
-/** Une étape affichée : le lieu, le mode d'arrivée, et sa position dans l'itinéraire enregistré (pour la modifier). */
-export type RouteStep = { id: string; travel: Travel; index: number };
+/**
+ * Une étape affichée : le lieu, le mode d'arrivée, sa position dans l'itinéraire enregistré (pour la modifier)
+ * et les points de passage du trajet depuis l'étape précédente (en % de la carte).
+ */
+export type RouteStep = { id: string; travel: Travel; index: number; via: number[] };
 
 export function routeOf(groupId: string, sessions: ChronicleSession[], withDrafts: boolean, allowed: (id: string) => boolean): string[] {
   const ids = sessions
@@ -26,7 +29,7 @@ export function harborOf(group: Group | undefined, islands: Island[]): Island | 
  */
 export function itineraryOf(group: Group, sessions: ChronicleSession[], withDrafts: boolean, allowed: (id: string) => boolean): RouteStep[] {
   const steps = group.itinerary
-    ? group.itinerary.map((s, index) => ({ id: s.islandId, travel: s.travel, index })).filter((s) => allowed(s.id))
-    : routeOf(group.id, sessions, withDrafts, allowed).map((id, index) => ({ id, travel: "sea" as const, index }));
+    ? group.itinerary.map((s, index) => ({ id: s.islandId, travel: s.travel, index, via: s.via ?? [] })).filter((s) => allowed(s.id))
+    : routeOf(group.id, sessions, withDrafts, allowed).map((id, index) => ({ id, travel: "sea" as const, index, via: [] as number[] }));
   return steps.filter((s, i) => s.id !== steps[i - 1]?.id);
 }

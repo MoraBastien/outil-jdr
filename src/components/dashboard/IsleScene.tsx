@@ -1,4 +1,4 @@
-// Illustration vectorielle d'une île (vignettes d'épisodes du tableau de bord joueur).
+// Illustration d'une île sur les tableaux de bord : l'image choisie par le MJ, sinon une scène vectorielle.
 // Déterministe : la même île donne toujours la même scène. Le nom choisit les motifs (phare, port, brume, forêt, pic),
 // la couleur de l'île teinte le ciel, la silhouette et la mer. Aplats seulement : pas de dégradé, pas de halo.
 import type { ReactNode } from "react";
@@ -30,7 +30,24 @@ function seeded(key: string) {
 
 const NIGHT = "#0b0d12";
 
-export default function IsleScene({ id, name, color, mood = "day", label }: { id: string; name: string; color: string; mood?: Mood; label?: string }) {
+export default function IsleScene({
+  id,
+  name,
+  color,
+  mood = "day",
+  label,
+  image,
+}: {
+  id: string;
+  name: string;
+  color: string;
+  mood?: Mood;
+  label?: string;
+  /** Illustration choisie par le MJ : elle remplace la scène dessinée. */
+  image?: string | null;
+}) {
+  // eslint-disable-next-line @next/next/no-img-element -- image libre du MJ (chemin du site ou URL https quelconque)
+  if (image) return <img className="sv-scene sv-scene-img" src={image} alt={label ?? `Illustration : ${name}`} loading="lazy" decoding="async" />;
   const rnd = seeded(id + name);
   const n = name.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
   const has = (re: RegExp) => re.test(n);

@@ -2277,110 +2277,205 @@ a.nv-pill.p-todo:hover { color: var(--text); }
   .nv-route::before, .nv-stop.here::after { animation: none !important; }
 }
 /* ==========================================================================
-   Carte de l'archipel (src/tools/carte)
+   Carte (src/tools/carte) : onglets de cartes, points (île, ville, lieu), voyage, Navire
+   Couleurs propres à la carte : bateau (bleu mer), à pied (sable), téléportation (améthyste).
    ========================================================================== */
-.map-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 18px; align-items: start; }
-.map-frame { position: relative; display: flex; flex-direction: column; gap: 8px; }
+:root { --map-sea: #6fb7e0; --map-foot: #e3cf9f; --map-tp: #c3a6ff; }
+.chr-isle { color: var(--isle-c); font-weight: 600; }
+.map-ico { flex: 0 0 auto; vertical-align: -3px; }
+.map-travel-sea { --travel-c: var(--map-sea); }
+.map-travel-foot { --travel-c: var(--map-foot); }
+.map-travel-tp { --travel-c: var(--map-tp); }
+.map-travel-sea .map-ico-travel, .map-travel-foot .map-ico-travel, .map-travel-tp .map-ico-travel { color: var(--travel-c); }
+.btn.map-travel-sea, .btn.map-travel-foot, .btn.map-travel-tp { color: var(--travel-c); }
+.btn .map-ico, .chip-btn .map-ico, .chip .map-ico { margin-right: 6px; }
+
+/* Onglets : l'archipel, puis une carte par région */
+.map-tabs { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: thin; border-bottom: 1px solid var(--border); }
+.map-tab { display: inline-flex; align-items: center; gap: 8px; padding: 9px 14px 11px; margin-bottom: -1px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted); font: 500 0.95rem var(--font-body); white-space: nowrap; cursor: pointer; transition: color 0.15s, border-color 0.15s; }
+.map-tab:hover { color: var(--text); }
+.map-tab.on { color: var(--text); border-bottom-color: var(--accent); }
+.map-tab.hidden { opacity: 0.6; }
+.map-tab.add { color: var(--faint); }
+.map-tab.add:hover { color: var(--accent-strong); }
+.map-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 8px; }
+.map-tab-dot { width: 10px; height: 10px; border-radius: 50%; }
+.map-tab-here { font-size: 0.7rem; font-weight: 700; color: var(--accent-text); background: var(--accent); border-radius: 6px; padding: 1px 6px; }
+
+/* Barre d'outils du MJ */
 .map-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.map-tools { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 4px; border-radius: 13px; background: var(--surface); border: 1px solid var(--border); }
+.map-tools-end { margin-left: auto; }
+.map-tools-label { padding: 0 6px 0 8px; font-size: 0.7rem; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; color: var(--faint); }
+.map-tools .btn { display: inline-flex; align-items: center; border-color: transparent; }
+.map-hintbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: 100%; padding: 8px 10px 8px 14px; border-radius: 13px; background: var(--surface); border: 1px solid color-mix(in srgb, var(--travel-c, var(--accent)) 55%, transparent); font-size: 0.92rem; }
+.map-hintbar > span:first-child { flex: 1 1 260px; }
+.map-hintbar b { color: var(--travel-c, var(--accent)); margin: 0 2px 0 4px; }
+.map-hintbar .btn { display: inline-flex; align-items: center; }
+
+/* La carte */
+.map-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 18px; align-items: start; }
+.map-frame { position: relative; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .map-sea {
   display: block; width: 100%; height: auto; border-radius: var(--radius); color: #d8dae0;
   background: radial-gradient(70% 60% at 55% 50%, #11394a 0%, #0b2836 55%, #061925 100%);
   box-shadow: inset 0 0 0 1px var(--border), var(--shadow);
 }
 .map-sea.placing { cursor: crosshair; }
+.map-sea.targeting { cursor: default; }
 .map-sea-image { background: #12141a; }
-.map-hit { fill: transparent; }
-.map-pin { fill: currentColor; stroke: #12141a; stroke-width: 3; paint-order: stroke; filter: drop-shadow(0 0 4px rgba(0, 0, 0, 0.6)); transition: r 0.2s; }
-.map-isle-seen .map-pin { fill-opacity: 0.75; }
-.map-isle-hidden .map-pin { fill-opacity: 0.35; stroke: currentColor; stroke-width: 2; stroke-dasharray: 3 3; }
-.map-bg-editor { padding: 14px; }
-.map-waves { animation: map-drift 12s linear infinite; }
-@keyframes map-drift { from { transform: translate(0, 0); } to { transform: translate(-80px, -60px); } }
-.map-route { fill: none; stroke: rgba(238, 245, 246, 0.55); stroke-width: 2.5; stroke-dasharray: 2 10; stroke-linecap: round; }
-.map-route-next { stroke: var(--accent); stroke-width: 3; stroke-dasharray: 12 10; animation: map-dash 2.4s linear infinite; }
-@keyframes map-dash { to { stroke-dashoffset: -44; } }
-.map-isle { cursor: pointer; outline: none; }
-.map-shallow { fill: currentColor; fill-opacity: 0.14; }
-.map-land { fill: currentColor; fill-opacity: 0.82; stroke: rgba(255, 255, 255, 0.35); stroke-width: 0.03; transition: fill-opacity 0.2s; }
-.map-isle:hover .map-land, .map-isle:focus-visible .map-land { fill-opacity: 1; }
-.map-isle-seen .map-land { fill-opacity: 0.45; }
-.map-isle-hidden .map-land { fill-opacity: 0.2; stroke-dasharray: 0.08 0.08; }
-.map-label { fill: #eef5f6; font: 600 15px var(--font-body); text-anchor: middle; paint-order: stroke; stroke: #12141a; stroke-width: 4px; }
-.map-ring { fill: none; stroke: #fff; stroke-width: 2.5; stroke-dasharray: 5 7; }
-.map-isle:focus-visible .map-label { fill: var(--accent-strong); }
-.map-pulse { fill: none; stroke: currentColor; stroke-width: 2; transform-box: fill-box; transform-origin: center; animation: map-pulse 2.8s ease-out infinite; }
-@keyframes map-pulse { 0% { transform: scale(0.7); opacity: 0.9; } 100% { transform: scale(1.6); opacity: 0; } }
-.map-ship { color: #eef5f6; pointer-events: none; }
-.map-ship-rock { animation: ship-rock 3.2s ease-in-out infinite; transform-box: fill-box; transform-origin: center bottom; }
-.map-ship-hull { fill: #c9a77a; }
-.map-ship-sail { fill: var(--accent); }
-.map-draft { fill: none; stroke: var(--accent); stroke-width: 3; stroke-dasharray: 4 5; }
-.map-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0; }
-.map-legend span { display: inline-flex; align-items: center; gap: 8px; }
-.map-key { display: inline-block; width: 22px; height: 0; border-top: 2.5px dotted rgba(238, 245, 246, 0.6); }
-.map-key-next { border-top: 2.5px dashed var(--muted); opacity: 0.8; }
-/* Le voyage : en mer (tirets ambre) ou à pied (pointillés clairs). La forme du tracé porte le mode, pas seulement la couleur. */
-.map-route-sea { stroke: var(--accent); stroke-width: 3; stroke-dasharray: 10 8; }
-.map-route-foot { stroke: #f2f3f5; stroke-width: 3.5; stroke-dasharray: 0.5 9; stroke-linecap: round; }
-.map-route-next { opacity: 0.6; }
-.map-key-sea { border-top: 2.5px dashed var(--accent); }
-.map-key-foot { border-top: 3px dotted #f2f3f5; }
-.map-pawn { pointer-events: none; }
-.map-pawn-disc { fill: var(--accent); stroke: #0b0d12; stroke-width: 3; }
-.map-pawn-ink { fill: var(--accent-text); }
-.map-add { display: inline-flex; flex-wrap: wrap; gap: 6px; }
-.map-kinds { display: grid; gap: 6px; }
-.map-kind { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--surface-2); cursor: pointer; box-shadow: inset 0 0 0 1px var(--border); }
-.map-kind.on { box-shadow: inset 0 0 0 2px var(--accent); }
-.map-kind input { margin-top: 3px; accent-color: var(--accent); }
-.map-kind > span { display: flex; flex-direction: column; gap: 1px; }
-.map-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.map-steps li { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--border); }
-.map-steps li:first-child { border-top: 0; }
-.map-steps li.here .map-step-name > span:first-child { color: var(--accent); font-weight: 700; }
-.map-step-name { display: flex; flex-direction: column; align-items: flex-start; min-height: 40px; justify-content: center; padding: 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
-.map-step-name:hover > span:first-child { color: var(--accent-strong); }
-.map-step-mode { width: 22px; height: 0; border-top: 3px dashed var(--accent); }
-.map-step-mode.foot { border-top: 3px dotted #f2f3f5; }
-.map-step-switch { min-height: 32px; padding: 0 10px; font-size: 0.8rem; }
-.map-steps li { grid-template-columns: 22px minmax(0, 1fr) auto auto; }
-.map-step-order { display: inline-flex; gap: 2px; }
-.map-step-order .btn { min-height: 32px; min-width: 32px; padding: 0; display: inline-grid; place-items: center; }
-.map-hint { padding-inline: 4px; }
-.map-key-hidden { width: 14px; height: 10px; border: 1.5px dashed var(--muted); border-radius: 50%; }
-.map-side { position: sticky; top: 20px; }
-.map-panel .subtitle { color: var(--isle-c); }
-.map-desc { margin: 0; white-space: pre-line; color: #ccced4; }
-.map-visit { display: block; font-size: 0.9rem; padding: 3px 0; color: var(--accent); }
-.map-admin { padding-top: 10px; border-top: 1px solid var(--border); }
-.map-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; max-height: 320px; overflow-y: auto; }
-.map-list-item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border: 0; border-radius: 10px; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
-.map-list-item:hover, .map-list-item.on { background: var(--surface-2); }
-.map-dot { flex: 0 0 auto; width: 12px; height: 12px; border-radius: 50%; }
-.map-swatches { display: flex; flex-wrap: wrap; gap: 8px; }
-.map-swatch { width: 32px; height: 32px; border-radius: 50%; border: 0; cursor: pointer; box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.25); }
-.map-swatch.on { box-shadow: 0 0 0 3px var(--bg), 0 0 0 5px #fff; }
 .map-scroll { overflow: auto; border-radius: var(--radius); max-height: 78vh; }
 .map-scroll .map-sea { max-width: none; }
-.map-zoom { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
-.map-crumbs { display: inline-flex; align-items: center; gap: 8px; }
-.map-crumb-here { font-weight: 700; }
+.map-under { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.map-zoom { display: inline-flex; align-items: center; gap: 4px; }
+.map-waves { animation: map-drift 12s linear infinite; }
+@keyframes map-drift { from { transform: translate(0, 0); } to { transform: translate(-80px, -60px); } }
+.map-empty-note { fill: #d8dae0; fill-opacity: 0.7; font: 600 18px var(--font-body); text-anchor: middle; }
+.map-bg-editor { padding: 14px; }
+
+/* Régions sur la carte globale */
 .map-region { cursor: pointer; outline: none; }
-.map-region-shape { fill: currentColor; fill-opacity: 0.22; stroke: currentColor; stroke-width: 2.5; stroke-linejoin: round; transition: fill-opacity 0.2s; }
-.map-region:hover .map-region-shape, .map-region:focus-visible .map-region-shape { fill-opacity: 0.34; }
-.map-region.on .map-region-shape { fill-opacity: 0.38; stroke-width: 4; }
-.map-region-seen .map-region-shape { fill-opacity: 0.14; }
-.map-region-hidden .map-region-shape { fill-opacity: 0.06; stroke-dasharray: 8 7; }
-.map-region-label { fill: #eef5f6; font: 700 19px var(--font-body); text-anchor: middle; dominant-baseline: middle; paint-order: stroke; stroke: #12141a; stroke-width: 5px; pointer-events: none; }
+.map-region-shape { fill: currentColor; fill-opacity: 0.18; stroke: currentColor; stroke-width: 2.5; stroke-linejoin: round; transition: fill-opacity 0.2s; }
+.map-region:hover .map-region-shape, .map-region:focus-visible .map-region-shape { fill-opacity: 0.3; }
+.map-region.on .map-region-shape { fill-opacity: 0.34; stroke-width: 4; }
+.map-region-seen .map-region-shape { fill-opacity: 0.12; }
+.map-region-hidden .map-region-shape { fill-opacity: 0.05; stroke-dasharray: 8 7; }
+.map-region-label { fill: currentColor; font: 700 19px var(--font-body); text-anchor: middle; dominant-baseline: middle; paint-order: stroke; stroke: #0b0d12; stroke-width: 5px; stroke-linejoin: round; }
 .map-region:focus-visible .map-region-label { fill: var(--accent-strong); }
 .map-drawing { pointer-events: none; }
 .map-drawing-shape { fill: currentColor; fill-opacity: 0.18; stroke: currentColor; stroke-width: 2.5; stroke-dasharray: 6 5; }
 .map-drawing-pt { fill: currentColor; stroke: #12141a; stroke-width: 2; }
-.map-empty-note { fill: #d8dae0; fill-opacity: 0.7; font: 600 18px var(--font-body); text-anchor: middle; }
-.chr-isle { color: var(--isle-c); font-weight: 600; }
+
+/* Le voyage : bateau (tirets), à pied (pointillés), téléportation (étoile, sans trait) */
+.map-route { fill: none; stroke-width: 3; stroke-linecap: round; pointer-events: none; }
+.map-route-sea { stroke: var(--map-sea); stroke-dasharray: 11 8; }
+.map-route-foot { stroke: var(--map-foot); stroke-width: 3.5; stroke-dasharray: 0.5 9; }
+.map-route-tp { stroke: var(--map-tp); stroke-dasharray: 2 7; opacity: 0.5; }
+.map-route-next { stroke: var(--accent); opacity: 0.85; animation: map-dash 2.4s linear infinite; }
+.map-route-next.map-route-sea { stroke-dasharray: 12 10; }
+@keyframes map-dash { to { stroke-dashoffset: -44; } }
+.map-route-preview { opacity: 0.55; }
+.map-via { fill: #0b2836; stroke: var(--map-sea); stroke-width: 2; pointer-events: none; }
+.map-star { fill: var(--map-tp); stroke: #0b0d12; stroke-width: 1.5; paint-order: stroke; pointer-events: none; }
+.map-badge { pointer-events: none; }
+.map-badge circle { fill: #1a1f2a; stroke: #3a4252; stroke-width: 1.5; }
+.map-badge text { fill: #c2c6cd; font: 600 11px var(--font-body); text-anchor: middle; dominant-baseline: central; }
+.map-edge { cursor: pointer; outline: none; }
+.map-edge rect { fill: rgba(11, 13, 18, 0.9); stroke: var(--map-sea); stroke-width: 1.5; }
+.map-edge text { fill: var(--map-sea); font: 600 13px var(--font-body); text-anchor: middle; dominant-baseline: central; }
+.map-edge.next rect { stroke: var(--accent); }
+.map-edge.next text { fill: var(--accent); }
+.map-edge:hover rect, .map-edge:focus-visible rect { stroke-width: 2.5; }
+
+/* Les points */
+.map-pt { cursor: pointer; outline: none; }
+.map-hit { fill: transparent; }
+.map-pin { fill: currentColor; stroke: #12141a; stroke-width: 3; paint-order: stroke; filter: drop-shadow(0 0 4px rgba(0, 0, 0, 0.6)); }
+.map-shallow { fill: currentColor; fill-opacity: 0.14; }
+.map-land { fill: currentColor; fill-opacity: 0.82; stroke: rgba(255, 255, 255, 0.35); stroke-width: 0.03; transition: fill-opacity 0.2s; }
+.map-pt:hover .map-land, .map-pt:focus-visible .map-land { fill-opacity: 1; }
+.map-town { fill: #f2f3f5; stroke: #0b0d12; stroke-width: 2.5; }
+.map-town-ink { fill: #0b0d12; }
+.map-place { fill: #1f2430; stroke: #a4a9b3; stroke-width: 1.8; }
+.map-place-ink { fill: #dfe2e6; }
+.map-pt-seen .map-land { fill-opacity: 0.5; }
+.map-pt-seen .map-pin { fill-opacity: 0.75; }
+.map-pt-hidden { opacity: 0.55; }
+.map-pt-hidden .map-land { fill-opacity: 0.2; stroke-dasharray: 0.08 0.08; }
+.map-pt-hidden .map-town, .map-pt-hidden .map-place, .map-pt-hidden .map-pin { stroke-dasharray: 3 3; }
+.map-label { fill: #eef5f6; font: 600 15px var(--font-body); text-anchor: middle; paint-order: stroke; stroke: #0b0d12; stroke-width: 4px; stroke-linejoin: round; }
+.map-label-town { font-size: 13px; font-weight: 500; fill: #e2e4e8; }
+.map-label-place { font-size: 13px; font-weight: 500; font-style: italic; fill: #c8ccd2; }
+.map-pt:focus-visible .map-label { fill: var(--accent-strong); }
+.map-ring { fill: none; stroke: #fff; stroke-width: 2.5; stroke-dasharray: 5 7; }
+.map-pt.target { cursor: pointer; }
+.map-pt.target .map-ring { stroke: var(--travel-c, var(--accent)); stroke-dasharray: none; opacity: 0.55; }
+.map-pt.target:hover .map-ring { opacity: 1; stroke-width: 3; }
+.map-pulse { fill: none; stroke: var(--accent); stroke-width: 2; transform-box: fill-box; transform-origin: center; animation: map-pulse 2.8s ease-out infinite; pointer-events: none; }
+@keyframes map-pulse { 0% { transform: scale(0.7); opacity: 0.9; } 100% { transform: scale(1.6); opacity: 0; } }
+.map-draft { fill: none; stroke: var(--accent); stroke-width: 3; stroke-dasharray: 4 5; }
+.map-pawn { pointer-events: none; }
+.map-pawn-ring { fill: none; stroke: var(--accent); stroke-width: 2; opacity: 0.5; }
+.map-pawn-disc { fill: var(--accent); stroke: #0b0d12; stroke-width: 3; }
+.map-pawn-ink { fill: var(--accent-text); }
+.map-ship { color: #eef5f6; pointer-events: none; }
+.map-ship-rock { animation: ship-rock 3.2s ease-in-out infinite; transform-box: fill-box; transform-origin: center bottom; }
+.map-ship-disc { fill: rgba(11, 13, 18, 0.85); stroke: #eef5f6; stroke-width: 1.5; }
+.map-ship-hull { fill: #c9a77a; }
+.map-ship-sail { fill: #eef5f6; }
+
+/* Légende */
+.map-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0; }
+.map-legend span { display: inline-flex; align-items: center; gap: 7px; }
+.map-key { display: inline-block; width: 22px; height: 0; }
+.map-key-sea { border-top: 2.5px dashed var(--map-sea); }
+.map-key-foot { border-top: 3px dotted var(--map-foot); }
+.map-key-next { border-top: 2.5px dashed var(--accent); }
+.map-key-hidden { width: 14px; height: 10px; border: 1.5px dashed var(--muted); border-radius: 50%; }
+.map-ico-isle { color: #9fd6ff; }
+
+/* Panneau latéral */
+.map-side { position: sticky; top: 20px; }
+.map-panel .subtitle { color: var(--isle-c); }
+.map-kind-chip { display: inline-flex; align-items: center; }
+.map-desc { margin: 0; white-space: pre-line; color: #ccced4; }
+.map-visit { display: block; font-size: 0.9rem; padding: 3px 0; color: var(--accent); }
+.map-admin { padding-top: 10px; border-top: 1px solid var(--border); }
+.map-admin .btn { display: inline-flex; align-items: center; }
+.map-link { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; cursor: pointer; text-align: left; }
+.map-link:hover { color: var(--accent-strong); }
+.map-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.map-side > .card > .map-list { max-height: 360px; overflow-y: auto; }
+.map-list-kids { margin-left: 22px; padding-left: 8px; border-left: 1px solid var(--border); }
+.map-list-item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 10px; border: 0; border-radius: 10px; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.map-list-item:hover, .map-list-item.on { background: var(--surface-2); }
+.map-list-item .map-ico { color: currentColor; }
+.map-list-name { color: var(--text); }
+.map-sublist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.map-sublist .map-list-item { padding: 6px 8px; }
+.map-sublist .map-list-item .muted { margin-left: auto; }
+.map-swatches { display: flex; flex-wrap: wrap; gap: 8px; }
+.map-swatch { width: 32px; height: 32px; border-radius: 50%; border: 0; cursor: pointer; box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.25); }
+.map-swatch.on { box-shadow: 0 0 0 3px var(--bg), 0 0 0 5px #fff; }
+.map-kinds { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.map-kind { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 4px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface-2); color: var(--muted); font: 500 0.85rem var(--font-body); cursor: pointer; }
+.map-kind .map-ico { width: 22px; height: 22px; }
+.map-kind:hover { border-color: var(--border-strong); color: var(--text); }
+.map-kind.on { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
+.chip-btn.map-travel-sea, .chip-btn.map-travel-foot, .chip-btn.map-travel-tp { gap: 0; }
+
+/* Le voyage, en liste */
+.map-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.map-step { position: relative; display: grid; grid-template-columns: 28px minmax(0, 1fr); align-items: start; column-gap: 10px; padding: 5px 0; }
+/* Le trait qui relie une étape à la suivante prend le style du moyen utilisé pour la gagner. */
+.map-step:not(:last-child)::after { content: ""; position: absolute; left: 13px; top: 39px; bottom: -6px; border-left: 2.5px dashed var(--border-strong); }
+.map-step:has(+ .map-travel-sea)::after { border-left-color: var(--map-sea); }
+.map-step:has(+ .map-travel-foot)::after { border-left: 3px dotted var(--map-foot); }
+.map-step:has(+ .map-travel-tp)::after { border-left-color: transparent; }
+.map-step:has(+ .next)::after { border-left-color: var(--accent); }
+.map-step-n { position: relative; z-index: 1; margin-top: 5px; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; font: 600 0.8rem var(--font-body); color: var(--muted); background: var(--surface-2); border: 1.5px solid var(--border-strong); }
+.map-step.here .map-step-n { color: var(--accent-text); background: var(--accent); border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
+.map-step.next .map-step-n { color: var(--accent); background: transparent; border: 1.5px dashed var(--accent); }
+.map-step-name { display: flex; flex-direction: column; align-items: flex-start; min-height: 38px; justify-content: center; padding: 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; min-width: 0; }
+.map-step-name > span:first-child { font-weight: 600; overflow-wrap: anywhere; }
+.map-step.here .map-step-name > span:first-child { color: var(--accent); }
+.map-step-name:hover > span:first-child { color: var(--accent-strong); }
+.map-step-tools { grid-column: 2; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px; margin-top: 2px; }
+.map-step-switch { display: inline-flex; align-items: center; min-height: 32px; padding: 0 9px; font-size: 0.78rem; color: var(--travel-c); }
+.map-step-order { min-height: 32px; min-width: 32px; padding: 0; display: inline-grid; place-items: center; }
+
+/* Le Navire */
+.map-shipbox { display: grid; grid-template-columns: 20px minmax(0, 1fr); align-items: center; gap: 4px 12px; padding: 14px 16px; }
+.map-shipbox > .map-ico { width: 20px; height: 20px; }
+.map-shipbox > .chips { grid-column: 1 / -1; }
+
 @media (max-width: 900px) {
   .map-layout { grid-template-columns: 1fr; }
   .map-side { position: static; }
+  .map-tools-end { margin-left: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .map-waves, .map-route-next, .map-pulse, .map-ship-rock { animation: none !important; }
 }
 /* ==========================================================================
    Marché des escales (src/tools/marche)
@@ -2495,6 +2590,7 @@ html:not([data-astral]) .tabbar { background: color-mix(in srgb, #0e1117 95%, tr
 .sv-hero { position: relative; display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); min-height: 420px; overflow: hidden; border-radius: 20px; background: var(--sv-surface); box-shadow: 0 30px 60px -32px rgba(0, 0, 0, 0.9); }
 .sv-hero-art { position: absolute; inset: 0 0 0 34%; -webkit-mask: linear-gradient(90deg, transparent 6%, #000 34%); mask: linear-gradient(90deg, transparent 6%, #000 34%); }
 .sv-scene { display: block; width: 100%; height: 100%; }
+.sv-scene-img { object-fit: cover; object-position: center; }
 .sv-hero-copy { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 14px; padding: 40px 44px; }
 .sv-title { margin: 0; font: 800 3.75rem/1 var(--sv-font); letter-spacing: -0.03em; text-wrap: balance; }
 .sv-title-sub { display: block; color: color-mix(in srgb, var(--isle-c) 70%, white); }

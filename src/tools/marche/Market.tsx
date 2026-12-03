@@ -278,7 +278,7 @@ function AdminMarket({ group, busy, run }: { group: MarketGroup; busy: boolean; 
 
   return (
     <div className="stack-lg">
-      <p className="muted">{group.harbor ? `Le Navire mouille à ${group.harbor.name} : ses échoppes sont ouvertes aux joueurs.` : "Le Navire est en mer : aucune échoppe n'est ouverte."}</p>
+      <p className="muted">{group.harbor ? `Le Navire est à ${group.harbor.name} : les échoppes marquées « ouvert » sont ouvertes aux joueurs.` : "Le Navire est en mer : aucune échoppe n'est ouverte."}</p>
       {editing === null ? (
         <div>
           <button type="button" className="btn" onClick={() => setEditing("new")}>
@@ -293,7 +293,7 @@ function AdminMarket({ group, busy, run }: { group: MarketGroup; busy: boolean; 
         <section key={island.id} className="stack">
           <h2 className="pl-section-title">
             {island.name}
-            {group.harbor?.id === island.id && <span className="chip chip-accent" style={{ marginLeft: 8 }}>⚓ ouvert</span>}
+            {island.open && <span className="chip chip-accent" style={{ marginLeft: 8 }}>⚓ ouvert</span>}
           </h2>
           {shops.length === 0 ? (
             <p className="muted small">Aucune échoppe.</p>
@@ -389,7 +389,7 @@ function ShopEditor({ group, shop, busy, run, onClose }: { group: MarketGroup; s
       <h2 className="subtitle">{shop ? `Modifier ${shop.name}` : "Nouvelle échoppe"}</h2>
       <div className="mk-form-grid">
         <label className="field">
-          <span className="label">Île</span>
+          <span className="label">Île ou ville</span>
           <select className="input" value={islandId} onChange={(e) => setIslandId(e.target.value)}>
             {group.islands.map((i) => (
               <option key={i.id} value={i.id}>

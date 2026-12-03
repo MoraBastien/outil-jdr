@@ -23,13 +23,14 @@ import type { CharacterState } from "@/tools/character/types";
 import { getSpell } from "@/tools/grimoire/data/spells";
 import { getClass } from "@/tools/character/data/classes";
 import { itineraryOf } from "@/tools/carte/route";
-import { SEA_COLOR } from "@/tools/carte/meta";
+import { SEA_COLOR, lookOf, openShopPoints } from "@/tools/carte/meta";
 import { toCp } from "@/tools/marche/meta";
 import { slotKey, slotEnd } from "@/tools/planning/types";
 import { tableToday } from "@/tools/planning/summary";
 import { plainSummary } from "@/tools/chronicle/links";
 
-export type Isle = { id: string; name: string; color: string };
+/** `image` : illustration choisie par le MJ (null : scène dessinée par le site). */
+export type Isle = { id: string; name: string; color: string; image: string | null };
 export type DashSession = {
   pollId: string;
   title: string;
@@ -95,7 +96,11 @@ export type PlayerDashboard = {
   tools: { map: boolean; market: boolean; chronicle: boolean; quests: boolean; planning: boolean };
 };
 
-const isle = (i: { id: string; name: string; color: string }): Isle => ({ id: i.id, name: i.name, color: i.color });
+type IsleLike = { id: string; name: string; color: string; image?: string | null; kind?: string | null; parentId?: string | null };
+/** Un point vu par le tableau de bord : une ville ou un lieu prend la couleur et l'illustration de son île. */
+const isleWith =
+  <T extends IsleLike>(byId: Map<string, T>) =>
+  (i: T): Isle => ({ id: i.id, name: i.name, ...lookOf(i, byId) });
 
 /** « Séance 2 », « seance 2 », « Séance n°2 » : un titre qui ne dit que le numéro n'est pas répété. */
 const sameAsNumber = (title: string, n: number) =>
@@ -172,7 +177,9 @@ export async function getPlayerDashboard(user: User, wantedGroupId?: string): Pr
   // --- L'archipel
   const groupIslands = islands.filter((i) => i.groupId === g.id && i.status !== "hidden");
   const byId = new Map(groupIslands.map((i) => [i.id, i]));
+  const isle = isleWith(byId);
   const harborIsl = g.harborIslandId ? byId.get(g.harborIslandId) : undefined;
+  const openIds = openShopPoints(harborIsl?.id, groupIslands);
   const nextIsl = g.nextIslandId ? byId.get(g.nextIslandId) : undefined;
   const routeIds = itineraryOf(g, sessions, false, (id) => byId.has(id)).map((s) => s.id);
   if (harborIsl && routeIds.at(-1) !== harborIsl.id) routeIds.push(harborIsl.id);
@@ -280,7 +287,7 @@ export async function getPlayerDashboard(user: User, wantedGroupId?: string): Pr
   }
 
   // --- L'escale
-  const harborShops = harborIsl ? shops.filter((s) => s.islandId === harborIsl.id) : [];
+  const harborShops = shops.filter((s) => s.groupId === g.id && openIds.has(s.islandId));
   const shopLines = harborShops.map((s) => {
     const featured = [...s.items].filter((i) => i.stock !== 0).sort((a, b) => b.priceCp - a.priceCp)[0];
     return { name: s.name, kind: s.kind, featured: featured ? { name: featured.name, priceCp: featured.priceCp } : null };
@@ -340,7 +347,7 @@ export async function getPlayerDashboard(user: User, wantedGroupId?: string): Pr
   if (spellsTodo) checklist.push(spellsTodo);
   if (tools.market && harborIsl && harborShops.length > 0) {
     const harborAt = (await getActivity(g.id, 200)).find((a) => a.key === "harbor")?.at ?? "";
-    const bought = purchases.some((p) => p.groupId === g.id && p.userId === user.id && !p.cancelledAt && p.islandId === harborIsl.id && p.createdAt >= harborAt);
+    const bought = purchases.some((p) => p.groupId === g.id && p.userId === user.id && !p.cancelledAt && openIds.has(p.islandId) && p.createdAt >= harborAt);
     const closes = sessionsList[0] ? ` (${closesLabel(daysFrom(day, sessionsList[0].date))})` : "";
     checklist.push({ id: "achats", label: `Achats au port${bought ? "" : closes}`, hint: "Aller au marché", href: "/outils/marche", done: bought });
   }
@@ -387,8 +394,9 @@ export async function islandColorFor(user: User): Promise<string> {
   if (user.role === "admin") return SEA_COLOR;
   const [allGroups, islands] = await Promise.all([getGroups(), getIslands()]);
   for (const g of visibleGroups(user, allGroups)) {
-    const i = islands.find((x) => x.id === g.harborIslandId && x.groupId === g.id);
-    if (i) return i.color;
+    const own = islands.filter((x) => x.groupId === g.id);
+    const i = own.find((x) => x.id === g.harborIslandId);
+    if (i) return lookOf(i, new Map(own.map((x) => [x.id, x]))).color;
   }
   return SEA_COLOR;
 }

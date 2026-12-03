@@ -13,7 +13,7 @@ import { ANCHOR, ARROW, Glyph, STAR, clip, countdown, daysUntil, fmtDay, fmtShor
 /** Icône de chaque tâche avant le départ : celle de l'outil où elle se fait. */
 const TASK_ICON: Record<string, string> = { niveau: STAR, sorts: NAV_ICONS.grimoire, achats: NAV_ICONS.marche };
 const fmtDate = (date: string) => new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${date}T12:00:00Z`));
-const SEA = { id: "mer", name: "Pleine mer", color: "#3fb0e6" };
+const SEA = { id: "mer", name: "Pleine mer", color: "#3fb0e6", image: null };
 /** Moment de la journée de chaque épisode : deux épisodes qui se suivent ne partagent jamais la même lumière. */
 const MOODS: Mood[] = ["day", "dawn", "fog"];
 
@@ -82,7 +82,7 @@ export default function PlayerDashboard({ data, greeting, name }: { data: Data; 
       {/* ---------- L'épisode suivant (ou, sans date, le dernier épisode) ---------- */}
       <section className="sv-hero" style={isle(stage.color)} aria-labelledby="db-today">
         <div className="sv-hero-art" aria-hidden="true">
-          <IsleScene id={stage.id} name={stage.name} color={stage.color} mood={next ? "dusk" : "day"} />
+          <IsleScene id={stage.id} name={stage.name} color={stage.color} image={stage.image} mood={next ? "dusk" : "day"} />
         </div>
         <div className="sv-hero-copy">
           {next?.confirmed ? (
@@ -200,7 +200,7 @@ export default function PlayerDashboard({ data, greeting, name }: { data: Data; 
                   <li key={e.number}>
                     <Link href="/outils/chronique" className="sv-tile">
                       <span className="sv-tile-art">
-                        <IsleScene id={e.island?.id ?? `s${e.number}`} name={e.island?.name ?? "Pleine mer"} color={e.island?.color ?? SEA.color} mood={e.island ? MOODS[e.number % MOODS.length] : "fog"} />
+                        <IsleScene id={e.island?.id ?? `s${e.number}`} name={e.island?.name ?? "Pleine mer"} color={e.island?.color ?? SEA.color} image={e.island?.image} mood={e.island ? MOODS[e.number % MOODS.length] : "fog"} />
                         <span className="sv-tile-num">Séance {e.number}</span>
                         {/* Au survol ou au focus : le résumé en surimpression, sans déplacer la rangée. */}
                         {e.summary && (
@@ -223,7 +223,7 @@ export default function PlayerDashboard({ data, greeting, name }: { data: Data; 
                   <li>
                     <a href="#db-today" className="sv-tile next">
                       <span className="sv-tile-art">
-                        <IsleScene id={stage.id} name={stage.name} color={stage.color} mood="dusk" />
+                        <IsleScene id={stage.id} name={stage.name} color={stage.color} image={stage.image} mood="dusk" />
                         <span className="sv-tile-num">Séance {nextNumber}</span>
                       </span>
                       <span className="sv-tile-body">

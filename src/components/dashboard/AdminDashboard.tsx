@@ -10,7 +10,7 @@ import { NAV_ICONS } from "../navIcons";
 import { ANCHOR, ARROW, CHECK, Glyph, clip, countdown, daysUntil, fmtDay, groupByAgo, hour, isle } from "./shared";
 
 const fmtDate = (date: string) => new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${date.slice(0, 10)}T12:00:00Z`));
-const SEA = { id: "mer", name: "Pleine mer", color: "#3fb0e6" };
+const SEA = { id: "mer", name: "Pleine mer", color: "#3fb0e6", image: null };
 /** Moment de la journée de chaque épisode : deux épisodes qui se suivent ne partagent jamais la même lumière. */
 const MOODS: Mood[] = ["day", "dawn", "fog"];
 /** Outil où se fait chaque tâche : son icône et le nom du bouton. */
@@ -126,7 +126,7 @@ export default function AdminDashboard({ data, greeting }: { data: Data; greetin
       {/* ---------- L'épisode suivant, et ce qu'il reste à préparer ---------- */}
       <section className="sv-hero" style={isle(stage.color)} aria-labelledby="db-today">
         <div className="sv-hero-art" aria-hidden="true">
-          <IsleScene id={stage.id} name={stage.name} color={stage.color} mood={next ? "dusk" : "day"} />
+          <IsleScene id={stage.id} name={stage.name} color={stage.color} image={stage.image} mood={next ? "dusk" : "day"} />
         </div>
         <div className="sv-hero-copy">
           {next ? (
@@ -233,7 +233,7 @@ export default function AdminDashboard({ data, greeting }: { data: Data; greetin
                   <li key={e.number}>
                     <Link href="/outils/chronique" className="sv-tile">
                       <span className="sv-tile-art">
-                        <IsleScene id={e.island?.id ?? `s${e.number}`} name={e.island?.name ?? "Pleine mer"} color={e.island?.color ?? SEA.color} mood={e.island ? MOODS[e.number % MOODS.length] : "fog"} />
+                        <IsleScene id={e.island?.id ?? `s${e.number}`} name={e.island?.name ?? "Pleine mer"} color={e.island?.color ?? SEA.color} image={e.island?.image} mood={e.island ? MOODS[e.number % MOODS.length] : "fog"} />
                         <span className="sv-tile-num">Séance {e.number}</span>
                         {e.summary && (
                           <span className="sv-tile-peek" aria-hidden="true">
@@ -255,7 +255,7 @@ export default function AdminDashboard({ data, greeting }: { data: Data; greetin
                   <li>
                     <a href="#db-today" className="sv-tile next">
                       <span className="sv-tile-art">
-                        <IsleScene id={stage.id} name={stage.name} color={stage.color} mood="dusk" />
+                        <IsleScene id={stage.id} name={stage.name} color={stage.color} image={stage.image} mood="dusk" />
                         <span className="sv-tile-num">Séance {nextNumber}</span>
                       </span>
                       <span className="sv-tile-body">

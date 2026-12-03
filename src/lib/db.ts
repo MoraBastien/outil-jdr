@@ -260,18 +260,22 @@ export type CodexNote = { id: string; entryId: string; groupId: string; userId: 
 
 /**
  * Groupe de jeu (une table, une campagne). Les membres sont les joueurs dont `groupIds` contient son id.
- * `harborIslandId` : île où mouille le Navire (ses échoppes sont ouvertes) ; null : le Navire n'est à aucun port (en mer, ou absent du scénario).
+ * `harborIslandId` : point de la carte où se trouve le Navire (ses échoppes sont ouvertes, et celles des villes de l'île
+ *   s'il mouille à une île) ; null : le Navire n'est nulle part (en mer, ou absent du scénario). Il bouge sans l'équipage.
  * `itinerary` : les étapes du voyage posées sur la carte, dans l'ordre ; la dernière est l'endroit où se trouve le groupe.
  *   Absent (anciennes données) : la route se déduit des séances de la chronique, toutes en mer.
  * `nextTravel` : comment le groupe gagnera la prochaine étape annoncée.
  * `nextIslandId` : prochaine escale annoncée.
- * `mapImage` : image de fond de la carte du groupe (chemin dans `public/` ou URL https). Absent : carte dessinée par le site.
+ * `mapImage` : image de fond de la carte globale de l'archipel (chemin dans `public/` ou URL https). Absent : carte dessinée par le site.
  * `shipName` : nom du navire du groupe (outil « Équipage »). Absent : « le Navire ».
  */
-/** Moyen de déplacement pour gagner une étape : en mer (le Navire) ou à pied. */
-export type Travel = "sea" | "foot";
-/** Une étape du voyage du groupe (outil « Carte »). */
-export type ItineraryStep = { islandId: string; travel: Travel; at: string };
+/** Moyen de déplacement pour gagner une étape : en bateau, à pied, ou par téléportation (sans trait sur la carte). */
+export type Travel = "sea" | "foot" | "tp";
+/**
+ * Une étape du voyage du groupe (outil « Carte »). `via` : points de passage du trajet depuis l'étape précédente,
+ * en % de la carte (x1, y1, x2, y2…), quand les deux étapes sont sur la même carte.
+ */
+export type ItineraryStep = { islandId: string; travel: Travel; at: string; via?: number[] };
 export type Group = {
   id: string;
   name: string;
@@ -304,10 +308,14 @@ export type CrewMember = {
 };
 
 /**
- * Île de l'archipel d'un groupe (outil « Carte »). Position en % de la carte (0 à 100).
- * hidden : connue du MJ seulement ; seen : aperçue (nom visible) ; visited : escale vécue.
+ * Point de la carte d'un groupe (outil « Carte ») : une île, une ville (toujours sur une île) ou un lieu (forêt, montagne,
+ * ruine…, rattaché ou non à une île). Position en % de sa carte (0 à 100).
+ * hidden : connu du MJ seulement ; seen : aperçu (nom visible) ; visited : escale vécue.
+ * Les anciennes données n'ont pas de `kind` : ce sont des îles.
  */
 export type IslandStatus = "hidden" | "seen" | "visited";
+export type PointKind = "isle" | "town" | "place";
+export type PlaceKind = "forest" | "mountain" | "ruin" | "other";
 export type Island = {
   id: string;
   groupId: string;
@@ -318,16 +326,25 @@ export type Island = {
   y: number;
   status: IslandStatus;
   description: string;
-  /** Région où se trouve l'île : sa position est alors en % de la carte de la région. Absent : sur la carte de l'archipel. */
+  /** Région où se trouve le point : sa position est alors en % de la carte de la région. Absent : sur la carte globale. */
   regionId?: string | null;
+  /** Type de point. Absent : une île. */
+  kind?: PointKind;
+  /** Île qui contient cette ville ou ce lieu. */
+  parentId?: string | null;
+  /** Type de lieu (points `place`). */
+  placeKind?: PlaceKind | null;
+  /** Illustration de l'île sur le tableau de bord (chemin dans `public/` ou URL https). Absent : scène dessinée par le site. */
+  image?: string | null;
   createdAt: string;
   updatedAt: string;
 };
 
 /**
- * Région de l'archipel d'un groupe (outil « Carte ») : une zone dessinée sur la carte de l'archipel,
- * qui ouvre sa propre carte (par exemple faite sur Inkarnate) où l'on place ses îles et ses lieux.
- * `points` : contour sur la carte de l'archipel, en % (x1, y1, x2, y2…). `mapImage` : chemin dans `public/` ou URL https.
+ * Région de l'archipel d'un groupe (outil « Carte ») : un onglet de la carte, avec sa propre image (par exemple faite
+ * sur Inkarnate) où l'on place ses îles, villes et lieux.
+ * `points` : contour de la région sur la carte globale, en % (x1, y1, x2, y2…) ; vide : pas encore placée sur la carte globale.
+ * `mapImage` : chemin dans `public/` ou URL https.
  */
 export type Region = {
   id: string;

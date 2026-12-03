@@ -22,6 +22,7 @@ import { derive, shortLabel } from "@/tools/character/rules";
 import type { CharacterState } from "@/tools/character/types";
 import { detectedEvents } from "@/tools/chronicle/events";
 import { itineraryOf } from "@/tools/carte/route";
+import { lookOf, openShopPoints } from "@/tools/carte/meta";
 import { slotEnd, slotKey } from "@/tools/planning/types";
 import { tableToday } from "@/tools/planning/summary";
 import { plainSummary } from "@/tools/chronicle/links";
@@ -71,7 +72,11 @@ export type AdminDashboard = {
 };
 
 const asSeance = (title: string) => title.replace(/^\s*sessions?\b/i, "Séance");
-const isle = (i: { id: string; name: string; color: string }): Isle => ({ id: i.id, name: i.name, color: i.color });
+type IsleLike = { id: string; name: string; color: string; image?: string | null; kind?: string | null; parentId?: string | null };
+/** Un point vu par le tableau de bord : une ville ou un lieu prend la couleur et l'illustration de son île. */
+const isleWith =
+  <T extends IsleLike>(byId: Map<string, T>) =>
+  (i: T): Isle => ({ id: i.id, name: i.name, ...lookOf(i, byId) });
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n > 1 ? many : one}`;
 
 /** `onlyGroupId` : groupe choisi dans le sélecteur du haut (les autres groupes disparaissent du tableau de bord). */
@@ -100,7 +105,9 @@ export async function getAdminDashboard(wantedGroupId?: string, onlyGroupId?: st
     const members = membersOf(users, g.id);
     const groupIslands = islands.filter((i) => i.groupId === g.id);
     const byId = new Map(groupIslands.map((i) => [i.id, i]));
+    const isle = isleWith(byId);
     const harborIsl = g.harborIslandId ? byId.get(g.harborIslandId) : undefined;
+    const openIds = openShopPoints(harborIsl?.id, groupIslands);
     const nextIsl = g.nextIslandId ? byId.get(g.nextIslandId) : undefined;
 
     // --- Les séances : la prochaine fixée, sinon le sondage ouvert ; puis les suivantes.
@@ -206,14 +213,14 @@ export async function getAdminDashboard(wantedGroupId?: string, onlyGroupId?: st
     const events = detectedEvents(g.id, chars, graves, sessions);
 
     // --- Le port : les achats depuis que le Navire a jeté l'ancre.
-    const harborShops = harborIsl ? shops.filter((s) => s.islandId === harborIsl.id) : [];
+    const harborShops = shops.filter((s) => s.groupId === g.id && openIds.has(s.islandId));
     const activityAll = await getActivity(g.id, 200);
     const harborAt = activityAll.find((a) => a.key === "harbor")?.at ?? "";
     const nameOfUser = (uid: string) => {
       const c = chars.find((x) => x.ownerId === uid && x.groupId === g.id && !x.deadAt)?.state as CharacterState | undefined;
       return c?.name || users.find((u) => u.id === uid)?.name || "?";
     };
-    const bought = harborIsl ? purchases.filter((p) => p.groupId === g.id && !p.cancelledAt && p.islandId === harborIsl.id && p.createdAt >= harborAt).sort((a, b) => b.createdAt.localeCompare(a.createdAt)) : [];
+    const bought = harborIsl ? purchases.filter((p) => p.groupId === g.id && !p.cancelledAt && openIds.has(p.islandId) && p.createdAt >= harborAt).sort((a, b) => b.createdAt.localeCompare(a.createdAt)) : [];
     const port = harborIsl
       ? {
           shops: harborShops.length,

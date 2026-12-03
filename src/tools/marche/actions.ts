@@ -8,18 +8,19 @@ import { visibleGroups } from "@/lib/groups";
 import { forgetActivity, logActivity } from "@/lib/activity";
 import type { CharacterState } from "@/tools/character/types";
 import { MARCHE_TOOL_ID, formatCp, parsePrice, pay, refund, toCp } from "./meta";
+import { kindOf, lookOf, openShopPoints } from "@/tools/carte/meta";
 
 export type ShopView = { id: string; islandId: string; islandName: string; name: string; kind: string; blurb: string; items: ShopItem[] };
 export type PurchaseView = { id: string; who: string; character: string; shop: string; island: string; text: string; total: string; at: string; cancelled: boolean };
 export type MarketGroup = {
   id: string;
   name: string;
-  /** Île où mouille le Navire : ses échoppes sont ouvertes. */
+  /** Point où se trouve le Navire : ses échoppes sont ouvertes (et celles des villes de l'île, s'il est à une île). */
   harbor: { id: string; name: string; color: string } | null;
   /** Joueur : échoppes de l'escale. MJ : toutes les échoppes du groupe. */
   shops: ShopView[];
-  /** MJ : îles du groupe (pour rattacher une échoppe). */
-  islands: { id: string; name: string }[];
+  /** MJ : îles et villes du groupe (pour rattacher une échoppe) ; `open` : ses échoppes sont ouvertes. */
+  islands: { id: string; name: string; open: boolean }[];
   /** Joueur : son personnage en vie dans ce groupe. */
   character: { id: string; name: string; purseCp: number } | null;
   /** MJ : derniers achats (annulables). Joueur : ses derniers achats. */
@@ -53,15 +54,27 @@ async function view(user: User): Promise<MarketView> {
   return {
     isAdmin,
     groups: visibleGroups(user, allGroups).map((g) => {
-      const harborIsland = islands.find((i) => i.id === g.harborIslandId && i.groupId === g.id);
+      const own = islands.filter((i) => i.groupId === g.id);
+      const harborIsland = own.find((i) => i.id === g.harborIslandId);
+      const open = openShopPoints(g.harborIslandId, own);
+      const byId = new Map(own.map((i) => [i.id, i]));
+      const look = harborIsland ? lookOf(harborIsland, byId) : null;
       const mine = chars.find((c) => c.groupId === g.id && c.ownerId === user.id && !c.deadAt);
       const state = mine?.state as CharacterState | undefined;
       return {
         id: g.id,
         name: g.name,
-        harbor: harborIsland ? { id: harborIsland.id, name: harborIsland.name, color: harborIsland.color } : null,
-        shops: shops.filter((s) => s.groupId === g.id && (isAdmin || s.islandId === harborIsland?.id)).map(toShop),
-        islands: isAdmin ? islands.filter((i) => i.groupId === g.id).map((i) => ({ id: i.id, name: i.name })) : [],
+        harbor: harborIsland && look ? { id: harborIsland.id, name: harborIsland.name, color: look.color } : null,
+        shops: shops.filter((s) => s.groupId === g.id && (isAdmin || open.has(s.islandId))).map(toShop),
+        // Les échoppes vont dans les îles et les villes (un lieu n'en garde que s'il en a déjà).
+        islands: isAdmin
+          ? own
+              .filter((i) => kindOf(i) !== "place" || shops.some((s) => s.islandId === i.id))
+              .map((i) => {
+                const parent = i.parentId ? byId.get(i.parentId) : undefined;
+                return { id: i.id, name: parent ? `${i.name} (${parent.name})` : i.name, open: open.has(i.id) };
+              })
+          : [],
         character: !isAdmin && mine && state ? { id: mine.id, name: state.name, purseCp: toCp(state.coins) } : null,
         purchases: purchases
           .filter((p) => p.groupId === g.id && (isAdmin || p.userId === user.id))
@@ -101,7 +114,7 @@ export async function buyAction(groupId: string, shopId: string, cart: { itemId:
     const group = (db.groups ?? []).find((g) => g.id === groupId);
     const shop = (db.shops ?? []).find((s) => s.id === shopId && s.groupId === groupId);
     if (!group || !shop) return "Échoppe introuvable.";
-    if (group.harborIslandId !== shop.islandId) return "Cette échoppe est fermée : le Navire ne mouille plus sur son île.";
+    if (!openShopPoints(group.harborIslandId, (db.islands ?? []).filter((i) => i.groupId === groupId)).has(shop.islandId)) return "Cette échoppe est fermée : le Navire n'est plus là.";
     const island = (db.islands ?? []).find((i) => i.id === shop.islandId);
     const character = (db.characters ?? []).find((c) => c.groupId === groupId && c.ownerId === user.id && !c.deadAt);
     if (!character) return "Il te faut un personnage en vie dans ce groupe pour acheter.";
@@ -191,7 +204,7 @@ export async function saveShopAction(input: ShopInput): Promise<MarketResult> {
   }
   return adminChange((db) => {
     const island = (db.islands ?? []).find((i) => i.id === input.islandId && i.groupId === input.groupId);
-    if (!island) return "Choisis l'île de l'échoppe (ajoute-la d'abord sur la carte).";
+    if (!island) return "Choisis l'île ou la ville de l'échoppe (ajoute-la d'abord sur la carte).";
     const now = new Date().toISOString();
     const list = (db.shops ??= []);
     if (input.id) {
@@ -201,7 +214,7 @@ export async function saveShopAction(input: ShopInput): Promise<MarketResult> {
     } else {
       list.push({ id: randomUUID(), groupId: input.groupId, islandId: island.id, name, kind, blurb, items, createdAt: now, updatedAt: now });
       const group = (db.groups ?? []).find((g) => g.id === input.groupId);
-      if (group?.harborIslandId === island.id) logActivity(db, { groupId: input.groupId, kind: "shop", text: `Nouvelle échoppe ouverte à ${island.name} : ${name}.`, href: "/outils/marche" });
+      if (group && openShopPoints(group.harborIslandId, (db.islands ?? []).filter((i) => i.groupId === group.id)).has(island.id)) logActivity(db, { groupId: input.groupId, kind: "shop", text: `Nouvelle échoppe ouverte à ${island.name} : ${name}.`, href: "/outils/marche" });
     }
     return null;
   });
